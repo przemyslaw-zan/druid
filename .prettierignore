@@ -1,0 +1,7 @@
+dist/
+coverage/
+.data/
+pnpm-lock.yaml
+
+# Copies of the game's pages, kept exactly as saved
+packages/server/test/fixtures/

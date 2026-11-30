@@ -1,0 +1,98 @@
+@import 'tailwindcss';
+
+/*
+ * Colour tokens. Dark mode has its own values per role rather than an inverted palette.
+ * Status colours always come with an icon and a label; text colours meet WCAG AA on
+ * their surface.
+ */
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --line: rgba(11, 11, 11, 0.1);
+  --line-strong: #c2c2c2;
+  --accent: #1b64be;
+  --accent-hover: #1757ac;
+  --focus: #257de0;
+  --good: #0aac23;
+  --warning: #fbb315;
+  --critical: #dc3c3d;
+  --critical-ink: #c42b2c;
+  /* Charts: hairline grid and axis. */
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  /* The map looks as the game draws it, in light and dark mode alike (the user's choice):
+     green ground, barbarian villages gray, other players' brown, the user's own in yellow.
+     Arrows of scouts alone are the blue of a scouting report's dot, other attacks the red
+     of the game's red dot (both measured from the game's images); white outlines and rings
+     keep them clear of the villages. */
+  --map-ground: rgb(94, 113, 29);
+  --map-grid: rgb(83, 99, 26);
+  --map-axis: rgb(52, 63, 16);
+  --map-label: rgba(255, 255, 255, 0.85);
+  --map-selected: #ffffff;
+  --map-hovered: rgba(255, 255, 255, 0.6);
+  --map-own: rgb(255, 255, 0);
+  --map-players: rgb(130, 60, 10);
+  --map-barbarian: rgb(150, 150, 150);
+  --map-scout: rgb(22, 104, 223);
+  --map-attack: rgb(219, 38, 23);
+  --map-outline: #ffffff;
+  /* The farming stats: Druid's attacks in categorical slot 1, the player's own in a neutral
+     gray as context. The light gray is under 3:1, so the charts have a legend and a table. */
+  --chart-druid: #257de0;
+  --chart-other: #a3a3a3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --line: rgba(255, 255, 255, 0.1);
+    --line-strong: #474747;
+    --accent-hover: #2370cd;
+    --focus: #338ced;
+    --critical-ink: #f28b82;
+    --grid: #303030;
+    --axis: #474747;
+    --chart-druid: #338ced;
+    --chart-other: #6e6e6e;
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-focus: var(--focus);
+  --color-good: var(--good);
+  --color-warning: var(--warning);
+  --color-critical: var(--critical);
+  --color-critical-ink: var(--critical-ink);
+  --color-grid: var(--grid);
+  --color-axis: var(--axis);
+  --color-map-own: var(--map-own);
+  --color-map-players: var(--map-players);
+  --color-map-barbarian: var(--map-barbarian);
+  --color-map-scout: var(--map-scout);
+  --color-map-attack: var(--map-attack);
+  --color-chart-druid: var(--chart-druid);
+  --color-chart-other: var(--chart-other);
+  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}

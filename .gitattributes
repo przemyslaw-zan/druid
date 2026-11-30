@@ -1,0 +1,7 @@
+# Keep LF line endings on every checkout so Prettier gives the same result on Windows
+# machines with core.autocrlf=true (including GitHub's Windows runners).
+* text=auto eol=lf
+
+*.ico binary
+*.png binary
+*.zip binary

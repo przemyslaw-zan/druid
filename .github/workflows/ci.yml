@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  check:
+    # Windows only, like the product. The runner image has Microsoft Edge installed.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@12.6.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test:all
+      # Each build has its own version: package.json's with the run's number, 0.1.0-build.42.
+      - id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")-build.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - run: pnpm package
+        env:
+          DRUID_VERSION: ${{ steps.version.outputs.version }}
+      - run: pnpm package:smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Druid-win-x64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    # Every push to master that passes the checks: a GitHub release with the zip that was
+    # just built and smoke-tested, marked the latest.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # One at a time, so the newest push's release is the latest. A release still waiting
+    # gives way to a newer push's.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Druid-win-x64
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          # Re-running the same build replaces its zip instead of failing on the existing tag.
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/*.zip --clobber
+          else
+            gh release create "v$VERSION" dist/*.zip \
+              --target "$GITHUB_SHA" \
+              --title "Druid $VERSION" \
+              --generate-notes \
+              --latest
+          fi

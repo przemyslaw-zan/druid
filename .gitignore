@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build and test output
+coverage/
+dist/
+*.tsbuildinfo
+
+# Druid's data during development: settings, accounts, browser profiles with logins, maps, runs
+.data/
+
+# Scratch files, such as page snippets copied from the site
+.tmp/
+
+# Secrets (the negation must stay after the pattern it re-includes)
+.env
+.env.*
+!.env.example
