@@ -9,7 +9,7 @@ import type {
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { mockApi, renderWithProviders } from '../test/render';
+import { infoAbout, mockApi, renderWithProviders } from '../test/render';
 import { PlanCard } from './PlanCard';
 
 const ACCOUNTS = {
@@ -189,7 +189,7 @@ describe('PlanCard', () => {
       /^Z wioski Warschau \(484\|542\), z jednostek w niej: Zwiadowca 2, Lekki kawalerzysta 5\./,
     );
     expect(from).toHaveTextContent('Jej wojska są w zasięgu kościoła i walczą pełną siłą.');
-    expect(from).toHaveTextContent(
+    expect(infoAbout('Następne ataki')).toHaveTextContent(
       'Każdy atak jest na tyle silny, by wygrać bez strat nawet przy najgorszym szczęściu (−25%).',
     );
     const table = screen.getByRole('table', { name: 'Ataki, które Druid wysłałby teraz' });
@@ -312,12 +312,13 @@ describe('PlanCard', () => {
   it('says what the estimates rest on, and which villages are left out and why', async () => {
     show(planned(PLAN));
 
-    expect(
-      await screen.findByText(
-        /Szacunek traci połowę pewności co 5,2 h \(zmierzone na 21 raportach\); im starszy, tym bliżej mu do typowego łupu z pierwszego ataku\./,
-      ),
-    ).toBeInTheDocument();
-    const model = screen.getByText(/Pierwszy atak na wioskę przynosi zwykle 46 \(z 11 wiosek\)\./);
+    await screen.findByRole('heading', { name: 'Najlepsze wioski' });
+    // Behind the (i) by the ranking: how the score and the estimates are made.
+    const model = infoAbout('Najlepsze wioski');
+    expect(model).toHaveTextContent(
+      /Szacunek traci połowę pewności co 5,2 h \(zmierzone na 21 raportach\); im starszy, tym bliżej mu do typowego łupu z pierwszego ataku\./,
+    );
+    expect(model).toHaveTextContent('Pierwszy atak na wioskę przynosi zwykle 46 (z 11 wiosek).');
     expect(model).toHaveTextContent(
       'Zasięg zwiadu: 7,5 pola od wioski (wioski farmione regularnie sięgają 4,5 pola). Pozostałe wioski w zasięgu: 36, w tym czekające na zwiad: 12. Zwiadowcy w drodze: 3.',
     );

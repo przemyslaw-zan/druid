@@ -4,6 +4,7 @@ import { api, errorText } from '../api';
 import { useRun } from '../hooks/useRun';
 import { useI18n } from '../i18n';
 import { ToneIcon } from './icons';
+import { InfoTip } from './InfoTip';
 import { RunResult } from './RunResult';
 import { Button, Card } from './ui';
 
@@ -85,9 +86,12 @@ function AddAccount({ status }: { status: RunStatus | null }) {
   return (
     <div className="space-y-3 border-t border-line pt-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" disabled={add.waiting || add.busy} onClick={add.start}>
-          {t('accounts.submit')}
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button variant="primary" disabled={add.waiting || add.busy} onClick={add.start}>
+            {t('accounts.submit')}
+          </Button>
+          <InfoTip topic={t('accounts.submit')}>{t('accounts.addHint')}</InfoTip>
+        </div>
         {add.waiting && (
           <span role="status" className="flex items-center gap-2 text-sm">
             <ToneIcon tone="running" />
@@ -107,7 +111,6 @@ function AddAccount({ status }: { status: RunStatus | null }) {
           {errorText(add.error, i18n)}
         </p>
       )}
-      <p className="text-xs text-ink-2">{t('accounts.addHint')}</p>
     </div>
   );
 }

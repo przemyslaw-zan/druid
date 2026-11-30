@@ -18,6 +18,7 @@ import { durationText, unitList, unitOrder, villageText, worldsOf } from '../lib
 import { FarmingPanel } from './FarmingPanel';
 import { Button, Card, TextField } from './ui';
 import { Units } from './UnitIcon';
+import { InfoTip } from './InfoTip';
 import { ResourceTotal } from './ResourceIcon';
 import { WorldTabs } from './WorldTabs';
 
@@ -125,12 +126,15 @@ function AccountPlan({ plan }: { plan: FarmPlan }) {
   return (
     <>
       <div className="space-y-2">
-        <h4 className="text-sm font-semibold">{t('plan.attacks')}</h4>
+        <div className="flex items-center gap-1">
+          <h4 className="text-sm font-semibold">{t('plan.attacks')}</h4>
+          <InfoTip topic={t('plan.attacks')}>{t('plan.safety')}</InfoTip>
+        </div>
         <p className="text-xs text-ink-2">
           {home
             ? t('plan.fromHome', { village: villageText(plan.village, t), units: home })
             : t('plan.nothingHome', { village: villageText(plan.village, t) })}{' '}
-          {t(plan.faith ? 'plan.faith' : 'plan.noFaith')} {t('plan.safety')}
+          {t(plan.faith ? 'plan.faith' : 'plan.noFaith')}
         </p>
         {plan.attacks.length > 0 ? (
           <Attacks attacks={plan.attacks} />
@@ -141,7 +145,39 @@ function AccountPlan({ plan }: { plan: FarmPlan }) {
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-semibold">{t('plan.ranking')}</h4>
+          <div className="flex items-center gap-1">
+            <h4 className="text-sm font-semibold">{t('plan.ranking')}</h4>
+            <InfoTip topic={t('plan.ranking')}>
+              <span className="block">{t('plan.scoreHint', { hours: plan.model.extraHours })}</span>
+              <span className="block">
+                {plan.model.comparisons > 0
+                  ? t('plan.halfLife', {
+                      hours: plan.model.halfLifeHours,
+                      count: plan.model.comparisons,
+                    })
+                  : t('plan.halfLifeDefault', { hours: plan.model.halfLifeHours })}{' '}
+                {plan.model.firstVisits > 0
+                  ? t('plan.firstVisits', {
+                      haul: plan.model.firstVisitHaul,
+                      count: plan.model.firstVisits,
+                    })
+                  : t('plan.firstVisitsDefault', { haul: plan.model.firstVisitHaul })}
+              </span>
+              <span className="block">
+                {t(plan.frontier.farmed > 0 ? 'plan.frontier' : 'plan.frontierStart', {
+                  reach: t('map.squares', { count: plan.frontier.reach }),
+                  farmed: t('map.squares', { count: plan.frontier.farmed }),
+                  villages: plan.frontier.villages,
+                  due: plan.frontier.due,
+                  out: plan.frontier.scoutsOut,
+                })}{' '}
+                {t('plan.unscoutedWall', {
+                  barbarian: plan.model.unscoutedWall.barbarian,
+                  players: plan.model.unscoutedWall.players,
+                })}
+              </span>
+            </InfoTip>
+          </div>
           <div role="group" aria-label={t('plan.groups')} className="flex gap-1">
             {GROUPS.map((candidate) => (
               <Button
@@ -157,37 +193,9 @@ function AccountPlan({ plan }: { plan: FarmPlan }) {
           </div>
         </div>
         <Ranking villages={plan.ranking[group]} group={group} />
-        <p className="text-xs text-ink-2">
-          {t('plan.scoreHint', { hours: plan.model.extraHours })}
-        </p>
       </div>
 
-      <div className="space-y-1 text-xs text-ink-2">
-        <p>
-          {plan.model.comparisons > 0
-            ? t('plan.halfLife', {
-                hours: plan.model.halfLifeHours,
-                count: plan.model.comparisons,
-              })
-            : t('plan.halfLifeDefault', { hours: plan.model.halfLifeHours })}{' '}
-          {plan.model.firstVisits > 0
-            ? t('plan.firstVisits', {
-                haul: plan.model.firstVisitHaul,
-                count: plan.model.firstVisits,
-              })
-            : t('plan.firstVisitsDefault', { haul: plan.model.firstVisitHaul })}{' '}
-          {t(plan.frontier.farmed > 0 ? 'plan.frontier' : 'plan.frontierStart', {
-            reach: t('map.squares', { count: plan.frontier.reach }),
-            farmed: t('map.squares', { count: plan.frontier.farmed }),
-            villages: plan.frontier.villages,
-            due: plan.frontier.due,
-            out: plan.frontier.scoutsOut,
-          })}{' '}
-          {t('plan.unscoutedWall', {
-            barbarian: plan.model.unscoutedWall.barbarian,
-            players: plan.model.unscoutedWall.players,
-          })}
-        </p>
+      <div className="space-y-1 text-xs text-ink-2 empty:hidden">
         {plan.relics && <p>{relicsText(plan.relics, plan.attacks, i18n)}</p>}
         {plan.dry > 0 && <p>{t('plan.dry', { count: plan.dry })}</p>}
       </div>
@@ -402,8 +410,10 @@ function Whitelist({
 
   return (
     <div className="space-y-2 border-t border-line pt-4">
-      <h4 className="text-sm font-semibold">{t('plan.whitelist')}</h4>
-      <p className="text-xs text-ink-2">{t('plan.whitelistHint')}</p>
+      <div className="flex items-center gap-1">
+        <h4 className="text-sm font-semibold">{t('plan.whitelist')}</h4>
+        <InfoTip topic={t('plan.whitelist')}>{t('plan.whitelistHint')}</InfoTip>
+      </div>
       {whitelist.length > 0 ? (
         <ul className="divide-y divide-line text-sm">
           {whitelist.map((player) => (

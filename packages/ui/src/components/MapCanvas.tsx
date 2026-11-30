@@ -18,6 +18,7 @@ import { useWidth } from '../hooks/useWidth';
 import { useI18n } from '../i18n';
 import { drawMap, LABELS_LEFT, LABELS_TOP, type MapScene } from '../lib/draw-map';
 import { countdown, unitOrder, villageText } from '../lib/game';
+import type { MapPlace } from '../lib/map-memory';
 import { Units } from './UnitIcon';
 import { rich } from '../lib/rich';
 import { ResourceTotal } from './ResourceIcon';
@@ -147,11 +148,13 @@ export function MapCanvas({
   troops,
   home,
   start,
+  zoom: startZoom,
   selectedId,
   ownerOf,
   hintId,
   onSelect,
   onMove,
+  onView,
   ref,
 }: {
   world: LoadedWorld;
@@ -160,8 +163,10 @@ export function MapCanvas({
   /** The accounts' troop movements, drawn as arrows that move with the troops. */
   troops: Troops;
   home: MapVillage | undefined;
-  /** The square the map starts on. */
+  /** The square the map starts on: in its middle, exactly. */
   start: Point;
+  /** The zoom it starts at, in pixels a square; the usual one if not given. */
+  zoom?: number;
   selectedId: number | null;
   ownerOf: (village: MapVillage) => string;
   /** The element that explains how to move the map. */
@@ -169,6 +174,8 @@ export function MapCanvas({
   onSelect: (id: number) => void;
   /** After each move: the squares in view and the one in the middle. */
   onMove: (bounds: Bounds, centre: Point) => void;
+  /** After each move: where the map is, exactly, to start there again (see mapMemory). */
+  onView?: (place: MapPlace) => void;
   ref?: Ref<MapCanvasHandle>;
 }) {
   const i18n = useI18n();
@@ -182,7 +189,10 @@ export function MapCanvas({
   /** The time the hovered movement's tooltip counts down from. */
   const [now, setNow] = useState(() => Date.now());
   const [dragging, setDragging] = useState(false);
-  const [centre, setCentre] = useState<Point>(start);
+  const [centre, setCentre] = useState<Point>(() => ({
+    x: Math.floor(start.x + 0.5),
+    y: Math.floor(start.y + 0.5),
+  }));
 
   // d3 calls back outside React, so what it needs lives in refs, refreshed after each render.
   const view = useRef<View>({ x: 0, y: 0, k: startScale(width) });
@@ -199,7 +209,9 @@ export function MapCanvas({
     width,
     height,
     start,
+    startZoom,
     onMove,
+    onView,
     continentLabel,
   });
   const size = useRef<{ width: number; height: number } | null>(null);
@@ -267,7 +279,9 @@ export function MapCanvas({
       width,
       height,
       start,
+      startZoom,
       onMove,
+      onView,
       continentLabel,
     };
     redraw();
@@ -309,7 +323,12 @@ export function MapCanvas({
         const frameNow = { width, height, area: latest.current.world.extent };
         zoomer.transform(
           selection,
-          viewOn(zoomer, latest.current.start, frameNow, startScale(width)),
+          viewOn(
+            zoomer,
+            latest.current.start,
+            frameNow,
+            latest.current.startZoom ?? startScale(width),
+          ),
         );
       } else if (before && (before.width !== width || before.height !== height)) {
         const { k } = view.current;
@@ -345,10 +364,13 @@ export function MapCanvas({
       })
       .on('end', () => {
         setDragging(false);
-        const { width: w, height: h, onMove: report } = latest.current;
+        const { width: w, height: h, onMove: report, onView: keep } = latest.current;
         const middle = centreOf(view.current, w, h);
         setCentre(middle);
         report(visibleBounds(view.current, w, h), middle);
+        // The square exactly in the middle, as viewOn takes it.
+        const { x, y, k } = view.current;
+        keep?.({ centre: { x: (w / 2 - x) / k - 0.5, y: (h / 2 - y) / k - 0.5 }, scale: k });
       });
     limit(zoomer, initial.width, initial.height, initial.world.extent);
     behaviour.current = zoomer;
@@ -359,7 +381,7 @@ export function MapCanvas({
         zoomer,
         initial.start,
         { width: initial.width, height: initial.height, area: initial.world.extent },
-        startScale(initial.width),
+        initial.startZoom ?? startScale(initial.width),
       ),
     );
     return () => {

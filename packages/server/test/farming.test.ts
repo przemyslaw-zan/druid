@@ -157,8 +157,16 @@ describe('farming', () => {
       `POST village=${WARSCHAU.id}&screen=place&try=confirm`,
     );
     expect(harness.site.gameRequests.some((query) => query.includes('action=command'))).toBe(false);
-    // The confirmation page isn't left open: the cycle ends on the rally point.
-    expect(harness.site.gameRequests.at(-1)).toBe(`village=${WARSCHAU.id}&screen=place`);
+    // The confirmation page isn't left open: the tab rests on Druid's own page, counting
+    // down to the next cycle, and nothing more was asked of the game.
+    const tab = harness.contexts.at(-1)!.pages()[0]!;
+    expect(await tab.title()).toBe('Druid – nie używaj tej karty');
+    expect(await tab.locator('#next').textContent()).toMatch(
+      /^Następne zadanie o \d{2}:\d{2}:\d{2}, za \d+:\d{2}:\d{2}\.$/,
+    );
+    expect(harness.site.gameRequests.at(-1)).toBe(
+      `POST village=${WARSCHAU.id}&screen=place&try=confirm`,
+    );
     expect(recent).toEqual([
       expect.objectContaining({
         outcome: 'dry',

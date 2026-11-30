@@ -4,6 +4,7 @@ import { addAccountTask } from './automation/add-account';
 import type { LaunchFn } from './automation/browser';
 import { BrowserWindows } from './automation/browser-windows';
 import { RunController } from './automation/controller';
+import { flashBrowserWindow } from './automation/attention';
 import { farmCycleTask } from './automation/farm-cycle';
 import { FarmLoop, type FARM_DELAYS } from './automation/farm-loop';
 import { readGameTask } from './automation/read-game';
@@ -26,6 +27,11 @@ export interface AppOptions {
   /** 0 picks a free port. */
   port?: number;
   version?: string;
+  /**
+   * Where the UI is, for the links to it (the resting page's): Vite's in development, the
+   * app's own address if not given.
+   */
+  uiUrl?: string;
   /** The app always automates plemiona.pl; tests point it at a fake copy of its pages. */
   siteUrl?: string;
   /** Where a world's server is, e.g. https://pl236.plemiona.pl. Tests use the fake site. */
@@ -38,8 +44,15 @@ export interface AppOptions {
     /** Only check when asked (`mirror.checkAll()`), instead of every 10 minutes. */
     manual?: boolean;
   };
-  /** Reading the game. Tests leave out the pause between pages. */
-  game?: { pauseMs?: number; botCheckWaitMs?: number };
+  /**
+   * Reading the game. Tests leave out the pause between pages, and see who is called to the
+   * browser window instead of its taskbar button flashing.
+   */
+  game?: {
+    pauseMs?: number;
+    botCheckWaitMs?: number;
+    attention?: (profileDir: string) => void;
+  };
   /** The farming loops. Tests shorten their delays, or leave them for the test to start. */
   farm?: { delays?: Partial<typeof FARM_DELAYS>; manual?: boolean };
 }
@@ -81,6 +94,8 @@ export async function startApp(options: AppOptions): Promise<RunningApp> {
   const games = new GameStores(paths.gameDir);
   const windows = new BrowserWindows(options.launch);
   const icons = new GameIcons(paths.iconsDir);
+  // Known once the server listens.
+  let appUrl: string | undefined = undefined;
   const reading = {
     accounts,
     games,
@@ -91,6 +106,13 @@ export async function startApp(options: AppOptions): Promise<RunningApp> {
     worldUrl: options.worldUrl,
     pauseMs: options.game?.pauseMs,
     botCheckWaitMs: options.game?.botCheckWaitMs,
+    attention:
+      options.game?.attention ?? ((profileDir: string) => void flashBrowserWindow(profileDir)),
+    appUrl: () => appUrl,
+    nextCycleAt: (world: string, username: string) => {
+      const status = farm.status(world, username);
+      return status.state === 'waiting' && status.nextAt ? new Date(status.nextAt) : null;
+    },
   };
   const farm = new FarmLoop({
     controller,
@@ -117,6 +139,7 @@ export async function startApp(options: AppOptions): Promise<RunningApp> {
 
   const host = options.host ?? '127.0.0.1';
   const { server, port } = await listen(app, host, options.port ?? 4000);
+  appUrl = options.uiUrl ?? `http://${host}:${port}/`;
   if (!options.map?.manual) mirror.start();
   if (!options.farm?.manual) await farm.start();
 

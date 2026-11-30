@@ -20,6 +20,14 @@ const running = (currentStep: RunStatus['currentStep']): RunStatus => ({
 });
 
 describe('describeStatus', () => {
+  it('calls the player to the game’s bot check, which Druid waits for them to solve', () => {
+    expect(describeStatus(running(message('steps.waitForBotCheck')), i18n)).toEqual({
+      label: 'Czeka na Ciebie',
+      detail: 'Czekanie na rozwiązanie ochrony botowej',
+      tone: 'warning',
+    });
+  });
+
   it('waits for the first status from the server', () => {
     expect(describeStatus(null, i18n)).toMatchObject({ label: 'Łączenie…', tone: 'neutral' });
   });
@@ -70,6 +78,13 @@ describe('tabTitle', () => {
     expect(tabTitle(running(null), true, null, NOW, i18n)).toBe(
       i18n.t('tab.running', { doing: i18n.message(title) }),
     );
+  });
+
+  it('blinks while the game’s bot check waits for the player', () => {
+    const waiting = running(message('steps.waitForBotCheck'));
+
+    expect(tabTitle(waiting, true, null, NOW, i18n)).toBe('⚠ Ochrona botowa! · Druid');
+    expect(tabTitle(waiting, true, null, NOW + 1000, i18n)).toBe('Rozwiąż ją w oknie gry · Druid');
   });
 
   it('says when it is connecting, or has lost the connection', () => {

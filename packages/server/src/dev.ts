@@ -13,8 +13,10 @@ const dataDir = path.resolve(process.env.DRUID_HOME ?? path.join(repoRoot, '.dat
 const port = Number(process.env.DRUID_PORT ?? 4000);
 
 const { t } = createTranslator(await new SettingsStore(dataPaths(dataDir).settingsFile).language());
-const app = await startApp({ dataDir, port });
+// Vite serves the UI in development.
+const uiUrl = 'http://127.0.0.1:5173';
+const app = await startApp({ dataDir, port, uiUrl: `${uiUrl}/` });
 console.log(t('console.running', { version: APP_VERSION, url: app.url }));
-console.log(t('console.devUi', { url: 'http://127.0.0.1:5173' }));
+console.log(t('console.devUi', { url: uiUrl }));
 console.log(t('console.dataFolder', { path: dataDir }));
 onShutdown(t('console.stopping'), () => app.close());

@@ -145,6 +145,19 @@ describe('botCheckShown', () => {
     expect(botCheckShown('<script>var x = {"bot_protect":"forced"};</script>')).toBe(true);
     expect(botCheckShown('<script>BotProtect.show("pending");</script>')).toBe(true);
   });
+
+  it('sees the check the game forces before drawing it: the body says so, hCaptcha loads', () => {
+    // As the rally point was on 2026-11-30: no box yet, its script draws it later.
+    const forced = `<html><head>
+      <script src="https://hcaptcha.com/1/api.js?onload=botProtectLoaded&amp;render=explicit&amp;custom=true"></script>
+      </head><body id="ds_body" class="desktop" data-bot-protect="forced">
+      <td id="content_value"></td></body></html>`;
+    expect(botCheckShown(forced)).toBe(true);
+    expect(
+      botCheckShown(forced.replace(/<script src="https:\/\/hcaptcha[^>]*><\/script>/, '')),
+    ).toBe(true);
+    expect(botCheckShown(forced.replace(' data-bot-protect="forced"', ''))).toBe(true);
+  });
 });
 
 describe('parseChurchInfluence', () => {

@@ -38,7 +38,7 @@ function showMap(worlds: MapStatus[]) {
     'GET /api/map/pl236/accounts': { body: { accounts: [] } },
     'GET /api/map/pl236/villages': { body: { villages: [], players: [], allies: [] } },
   });
-  renderWithProviders(<MapCard />);
+  renderWithProviders(<MapCard selected={null} onOpenVillage={() => undefined} />);
 }
 
 describe('MapCard', () => {

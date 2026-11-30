@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { fakeNotifications } from './test/notifications';
 import { mockApi, renderWithProviders, type ApiCall } from './test/render';
 
 /** Stands in for the browser's EventSource, which jsdom lacks. */
@@ -61,6 +62,7 @@ describe('App', () => {
       'Skuteczność',
       'Wojska',
       'Mapa',
+      'Wioska',
       'Aktywność',
       'Konta',
       'Ustawienia',
@@ -95,6 +97,24 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Farmienie' })).toHaveFocus();
     await user.keyboard('{ArrowLeft}');
     expect(screen.getByRole('tab', { name: 'Ustawienia' })).toHaveFocus();
+  });
+
+  it('opens the village the address names, and keeps it while other tabs are open', async () => {
+    withAccounts([ACCOUNT]);
+    window.location.hash = '#village/pl236/4168';
+    const user = userEvent.setup();
+    renderWithProviders(<App />);
+
+    expect(screen.getByRole('tab', { name: 'Wioska' })).toHaveAttribute('aria-selected', 'true');
+    // This world's map hasn't been downloaded here.
+    expect(
+      await screen.findByText('Mapa tego świata nie jest jeszcze pobrana.'),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Mapa' }));
+    expect(window.location.hash).toBe('#map');
+    await user.click(screen.getByRole('tab', { name: 'Wioska' }));
+    expect(window.location.hash).toBe('#village/pl236/4168');
   });
 
   it('opens the tab the address names', async () => {
@@ -194,6 +214,36 @@ describe('App', () => {
 
     source.emit('status', IDLE_STATUS);
     await waitFor(() => expect(document.title).toMatch(/^Cykl za 0:(09|10):\d{2} · Druid$/));
+  });
+
+  it('shows a Windows notification, once, when the game’s bot check waits for the player', async () => {
+    const notifications = fakeNotifications('granted');
+    window.location.hash = '#accounts';
+    renderWithProviders(<App />);
+    const source = FakeEventSource.latest!;
+    source.emit('open');
+    const waiting: RunStatus = {
+      ...IDLE_STATUS,
+      state: 'running',
+      runId: 'r1',
+      title,
+      startedAt: '2026-11-26T10:00:00.000Z',
+      currentStep: message('steps.waitForBotCheck'),
+    };
+
+    source.emit('status', waiting);
+    source.emit('status', { ...waiting });
+
+    await waitFor(() => expect(notifications.shown).toHaveLength(1));
+    expect(notifications.shown[0]).toMatchObject({
+      title: 'Druid: ochrona botowa',
+      options: { tag: 'druid-bot-check', requireInteraction: true },
+    });
+    // Another run that waits gets its own.
+    source.emit('status', { ...waiting, runId: 'r2' });
+    await waitFor(() => expect(notifications.shown).toHaveLength(2));
+    vi.unstubAllGlobals();
+    vi.stubGlobal('EventSource', FakeEventSource);
   });
 
   it('ignores stream messages it cannot read', () => {

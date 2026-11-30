@@ -7,6 +7,7 @@ import {
   type SelectHTMLAttributes,
 } from 'react';
 import { cx } from '../lib/cx';
+import { InfoTip } from './InfoTip';
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'primary' | 'secondary';
@@ -65,11 +66,11 @@ export function Card({
       className="min-w-0 rounded-xl border border-line bg-surface p-4 sm:p-5"
     >
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
-        <div>
+        <div className="flex items-center gap-1">
           <h2 id={headingId} className="text-sm font-semibold">
             {title}
           </h2>
-          {description && <p className="mt-0.5 text-xs text-ink-2">{description}</p>}
+          {description && <InfoTip topic={title}>{description}</InfoTip>}
         </div>
         {actions}
       </div>
@@ -144,9 +145,16 @@ function NumberInput({ label, hint, value, min, max, step = 1, onCommit }: Numbe
   };
   return (
     <div className="space-y-1">
-      <label htmlFor={id} className="block text-sm">
-        {label}
-      </label>
+      <div className="flex items-center gap-1">
+        <label htmlFor={id} className="block text-sm">
+          {label}
+        </label>
+        {hint && (
+          <InfoTip topic={label} id={`${id}-hint`}>
+            {hint}
+          </InfoTip>
+        )}
+      </div>
       <input
         id={id}
         type="number"
@@ -163,11 +171,6 @@ function NumberInput({ label, hint, value, min, max, step = 1, onCommit }: Numbe
         aria-describedby={hint ? `${id}-hint` : undefined}
         className={cx(inputClass, 'border-line-strong tabular-nums')}
       />
-      {hint && (
-        <p id={`${id}-hint`} className="text-xs text-ink-2">
-          {hint}
-        </p>
-      )}
     </div>
   );
 }
@@ -253,12 +256,12 @@ export function Checkbox({
         <label htmlFor={id} className="text-sm">
           {label}
         </label>
+        {hint && (
+          <InfoTip topic={label} id={`${id}-hint`}>
+            {hint}
+          </InfoTip>
+        )}
       </div>
-      {hint && (
-        <p id={`${id}-hint`} className="pl-6 text-xs text-ink-2">
-          {hint}
-        </p>
-      )}
     </div>
   );
 }

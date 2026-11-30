@@ -1,5 +1,5 @@
 import type { MapStatus, VillageDetails, WorldMap } from '@druid/shared';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { mockApi, renderWithProviders, wholeText } from '../test/render';
@@ -49,7 +49,11 @@ const pixelOf = (x: number, y: number) => ({
   clientY: 230.5 + (y - 542) * SQUARE,
 });
 
+/** The villages the map opened in the village tab, by world and id. */
+let opened: [string, number][] = [];
+
 function showMap(extra: Parameters<typeof mockApi>[0] = {}) {
+  opened = [];
   const calls = mockApi({
     'GET /api/map': { body: { worlds: [STATUS] } },
     'GET /api/accounts': {
@@ -86,7 +90,9 @@ function showMap(extra: Parameters<typeof mockApi>[0] = {}) {
     },
     ...extra,
   });
-  renderWithProviders(<MapCard />);
+  renderWithProviders(
+    <MapCard selected={null} onOpenVillage={(world, id) => opened.push([world, id])} />,
+  );
   return calls;
 }
 
@@ -122,42 +128,29 @@ describe('the map view', () => {
     expect(screen.queryByText('416 pkt')).not.toBeInTheDocument();
   });
 
-  it('opens a clicked village with its points over time, also as a table', async () => {
+  it('opens a clicked village in the village tab, leaving the map as it is', async () => {
     showMap();
     const map = await theMap();
 
     fireEvent.click(map, pixelOf(483, 542));
 
-    const panel = await screen.findByRole('region', { name: 'Wioska barbarzyńska' });
-    expect(within(panel).getByText('1 pole od Warschau')).toBeInTheDocument();
-    expect(
-      await within(panel).findByRole('img', { name: 'Punkty wioski Wioska barbarzyńska w czasie' }),
-    ).toBeInTheDocument();
-
-    await userEvent.click(within(panel).getByRole('button', { name: 'Pokaż jako tabelę' }));
-    const rows = within(panel).getAllByRole('row');
-    expect(rows.slice(1).map((row) => within(row).getAllByRole('cell')[1]?.textContent)).toEqual([
-      '50 pkt',
-      '41 pkt',
-      '36 pkt',
-    ]);
-
-    await userEvent.click(within(panel).getByRole('button', { name: 'Zamknij' }));
+    expect(opened).toEqual([['pl236', 4168]]);
     expect(screen.queryByRole('region', { name: 'Wioska barbarzyńska' })).not.toBeInTheDocument();
   });
 
-  it('says when a village has no history to draw yet', async () => {
-    showMap({
-      'GET /api/map/pl236/villages/4168': {
-        body: { ...HISTORY, history: HISTORY.history.slice(0, 1) },
-      },
-    });
-    fireEvent.click(await theMap(), pixelOf(483, 542));
+  it('comes back where it was left, after another tab', async () => {
+    showMap();
+    fireEvent.keyDown(await theMap(), { key: 'ArrowRight' });
+    expect(await theMap('489|542')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Pokaż jako listę' }));
 
-    expect(
-      await screen.findByText(/^Wykres pojawi się, gdy punkty wioski się zmienią/),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Pokaż jako tabelę' })).not.toBeInTheDocument();
+    // Another tab, and back: only the open tab's card is there meanwhile.
+    cleanup();
+    showMap();
+
+    expect(await screen.findByRole('button', { name: 'Pokaż mapę' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Pokaż mapę' }));
+    expect(await theMap('489|542')).toBeInTheDocument();
   });
 
   it('moves with the arrow keys', async () => {
@@ -221,7 +214,7 @@ describe('the map view', () => {
     expect(within(rows[0]!).getByText('Gracz_1 [DCh]')).toBeInTheDocument();
 
     await userEvent.click(within(rows[2]!).getByRole('button'));
-    expect(await screen.findByRole('region', { name: 'Stare Miasto' })).toBeInTheDocument();
+    expect(opened).toEqual([['pl236', 900]]);
 
     await userEvent.click(screen.getByRole('button', { name: 'Pokaż mapę' }));
     await waitFor(() => expect(screen.queryByRole('table')).not.toBeInTheDocument());
@@ -362,6 +355,6 @@ describe('troop movements on the map', () => {
 
     fireEvent.click(map, ARROW);
 
-    expect(await screen.findByRole('region', { name: 'Stare Miasto' })).toBeInTheDocument();
+    expect(opened).toEqual([['pl236', 900]]);
   });
 });

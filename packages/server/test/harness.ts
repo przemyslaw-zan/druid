@@ -25,6 +25,10 @@ export interface Harness {
   addAccount(account: FakeAccount): Promise<RunStatus>;
   /** Every browser Druid started, with whether it asked for it hidden (tests hide them all). */
   readonly launches: { headless: boolean }[];
+  /** Each browser Druid launched, the latest last: its first tab is Druid's. */
+  readonly contexts: BrowserContext[];
+  /** The profile folders whose browser window Druid called the player to. */
+  readonly attentions: string[];
   /** The next browser Druid starts. */
   nextBrowser(): Promise<BrowserContext>;
   /** Asks the API to read the game in a world on an account, and waits for the run to end. */
@@ -37,9 +41,14 @@ export async function startHarness(accounts: FakeAccount[]): Promise<Harness> {
   const site = await startFakePlemiona(accounts);
   const waiting: ((context: BrowserContext) => void)[] = [];
   const launches: { headless: boolean }[] = [];
+  /** Each browser Druid launched, the latest last: its first tab is Druid's. */
+  const contexts: BrowserContext[] = [];
+  /** The profile folders whose browser window Druid called the player to. */
+  const attentions: string[] = [];
   const launch: LaunchFn = async (options) => {
     launches.push({ headless: options.headless });
     const context = await launchChromium({ ...options, headless: true });
+    contexts.push(context);
     waiting.shift()?.(context);
     return context;
   };
@@ -53,7 +62,7 @@ export async function startHarness(accounts: FakeAccount[]): Promise<Harness> {
     worldUrl: () => site.url,
     launch,
     map: { manual: true },
-    game: { pauseMs: 0 },
+    game: { pauseMs: 0, attention: (profileDir) => attentions.push(profileDir) },
     farm: { manual: true, delays: { start: 0 } },
   });
   const request = (pathname: string, init?: RequestInit) => fetch(`${app.url}${pathname}`, init);
@@ -75,6 +84,8 @@ export async function startHarness(accounts: FakeAccount[]): Promise<Harness> {
     startAddingAccount,
     nextWindow,
     launches,
+    contexts,
+    attentions,
     nextBrowser,
     async addAccount(account) {
       const window = nextWindow();

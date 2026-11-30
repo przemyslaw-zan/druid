@@ -15,9 +15,9 @@ export function describeStatus(status: RunStatus | null, i18n: Translator): Stat
   if (status.state === 'running') {
     const doing = status.currentStep ?? status.title;
     return {
-      label: t('status.running'),
+      label: t(waitingForPlayer(status) ? 'status.botCheck' : 'status.running'),
       detail: doing ? i18n.message(doing) : null,
-      tone: 'running',
+      tone: waitingForPlayer(status) ? 'warning' : 'running',
     };
   }
   if (status.state === 'stopping') {
@@ -52,10 +52,19 @@ export function tabTitle(
   if (!status) return t('tab.connecting');
   if (!connected) return t('tab.disconnected');
   if (status.state === 'running') {
+    // Every other second, so that the tab catches the eye.
+    if (waitingForPlayer(status)) {
+      return t(Math.floor(now / 1000) % 2 === 0 ? 'tab.botCheck' : 'tab.botCheckHint');
+    }
     const doing = status.currentStep ?? status.title;
     return doing ? t('tab.running', { doing: i18n.message(doing) }) : t('tab.busy');
   }
   if (status.state === 'stopping') return t('tab.stopping');
   if (nextAt === null) return t('tab.idle');
   return nextAt > now ? t('tab.next', { left: countdown(nextAt - now) }) : t('tab.due');
+}
+
+/** Whether Druid waits for the player to solve the game's bot check in its window. */
+export function waitingForPlayer(status: RunStatus | null): boolean {
+  return status?.state === 'running' && status.currentStep?.key === 'steps.waitForBotCheck';
 }

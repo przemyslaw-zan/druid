@@ -13,6 +13,7 @@ import { api, errorText } from '../api';
 import { useI18n } from '../i18n';
 import { unitOrder, villageText } from '../lib/game';
 import { Units } from './UnitIcon';
+import { InfoTip } from './InfoTip';
 import { rich } from '../lib/rich';
 import { ResourceTotal } from './ResourceIcon';
 import { ToneIcon } from './icons';
@@ -51,7 +52,10 @@ export function FarmingPanel({ world, farming }: { world: World; farming: Accoun
   return (
     <div className="space-y-3 rounded-md border border-line p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-semibold">{t('farm.title')}</h4>
+        <div className="flex items-center gap-1">
+          <h4 className="text-sm font-semibold">{t('farm.title')}</h4>
+          <InfoTip topic={t('farm.title')}>{t('farm.modeHint')}</InfoTip>
+        </div>
         <div role="group" aria-label={t('farm.mode')} className="flex gap-1">
           {FARM_MODES.map((mode) => (
             <Button
@@ -67,7 +71,6 @@ export function FarmingPanel({ world, farming }: { world: World; farming: Accoun
           ))}
         </div>
       </div>
-      <p className="text-xs text-ink-2">{t('farm.modeHint')}</p>
       {status.mode !== 'off' && (
         <div className="flex flex-wrap items-center gap-3">
           <Button
@@ -77,7 +80,10 @@ export function FarmingPanel({ world, farming }: { world: World; farming: Accoun
           >
             {t(status.paused ? 'farm.resume' : 'farm.pause')}
           </Button>
-          <p className="min-w-0 flex-1 text-xs text-ink-2">{t('farm.pauseHint')}</p>
+          <InfoTip topic={t(status.paused ? 'farm.resume' : 'farm.pause')}>
+            <span className="block">{t('farm.pauseHint')}</span>
+            <span className="block">{t('farm.window')}</span>
+          </InfoTip>
         </div>
       )}
       {confirming && (
@@ -107,7 +113,6 @@ export function FarmingPanel({ world, farming }: { world: World; farming: Accoun
       )}
       <LoopStatus status={status} />
       {status.lastCycle && <LastCycle cycle={status.lastCycle} />}
-      <p className="text-xs text-ink-2">{t('farm.window')}</p>
       <Attempts attempts={farming.recent} />
     </div>
   );

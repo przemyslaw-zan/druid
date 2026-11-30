@@ -8,6 +8,7 @@ export const TABS = [
   'stats',
   'troops',
   'map',
+  'village',
   'activity',
   'accounts',
   'settings',
@@ -19,25 +20,36 @@ export const panelId = (tab: Tab) => `panel-${tab}`;
 
 /**
  * The open tab, kept in the address (#map) so that reloading, a link and the Back button
- * keep it; `fallback` without one.
+ * keep it; `fallback` without one. What it shows may follow it: #village/pl236/1971.
  */
-export function useTab(fallback: Tab): [Tab, (tab: Tab) => void] {
+export function useTab(fallback: Tab): [Tab, (tab: Tab, ...path: string[]) => void] {
   const [chosen, setChosen] = useState(tabInAddress);
   useEffect(() => {
     const changed = () => setChosen(tabInAddress());
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
   }, []);
-  const choose = useCallback((tab: Tab) => {
-    window.location.hash = tab;
+  const choose = useCallback((tab: Tab, ...path: string[]) => {
+    window.location.hash = [tab, ...path].join('/');
     setChosen(tab);
   }, []);
   return [chosen ?? fallback, choose];
 }
 
+function addressParts(): string[] {
+  return window.location.hash.slice(1).split('/');
+}
+
 function tabInAddress(): Tab | null {
-  const id = window.location.hash.slice(1);
+  const [id] = addressParts();
   return TABS.find((tab) => tab === id) ?? null;
+}
+
+/** The village the address names, #village/<world>/<id>, if it names one. */
+export function villageInAddress(): { world: string; id: number } | null {
+  const [tab, world, id] = addressParts();
+  if (tab !== 'village' || !world || !id || !/^\d{1,15}$/.test(id)) return null;
+  return { world, id: Number(id) };
 }
 
 /**

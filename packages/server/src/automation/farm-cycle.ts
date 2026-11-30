@@ -50,7 +50,7 @@ import { accountIn, withGame, type GamePage, type GamePages } from './game-sessi
 import {
   ensureWorldConfig,
   readAccount,
-  restOnRallyPoint,
+  restDruidTab,
   sessionOptions,
   type GameToRead,
   type ReadGameOptions,
@@ -185,7 +185,9 @@ async function farmCycle(
             log,
           });
           // Paused, the player is about to look at the game in Druid's tab: it stays put.
-          if (!hooks.paused()) await restOnRallyPoint(ctx, game, read.villages[0]?.village);
+          if (!hooks.paused()) {
+            await restDruidTab(ctx, game, { appUrl: options.appUrl?.(), nextAt: result.next.at });
+          }
           return result;
         } catch (error) {
           log.error = { message: toUserMessage(error), detail: errorMessage(error) };

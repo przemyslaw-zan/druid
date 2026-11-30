@@ -16,7 +16,7 @@ export function VillagePanel({
   home,
   color,
   ownerName,
-  onClose,
+  onShowOnMap,
 }: {
   world: string;
   villageId: number;
@@ -27,7 +27,8 @@ export function VillagePanel({
   color: string;
   /** The current owner, as the map shows it. */
   ownerName: string;
-  onClose: () => void;
+  /** Back to the map, with the village in the middle. */
+  onShowOnMap: () => void;
 }) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -52,13 +53,13 @@ export function VillagePanel({
   const first = history[0];
 
   return (
-    <section aria-labelledby={headingId} className="space-y-4 rounded-lg border border-line p-4">
+    <section aria-labelledby={headingId} className="space-y-4">
       <div className="flex items-start justify-between gap-3">
         <h3 id={headingId} className="font-semibold break-words">
           {village.name}
         </h3>
-        <Button onClick={onClose} size="small">
-          {t('village.close')}
+        <Button onClick={onShowOnMap} size="small">
+          {t('village.showOnMap')}
         </Button>
       </div>
 

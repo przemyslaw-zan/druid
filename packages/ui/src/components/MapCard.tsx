@@ -3,13 +3,24 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, errorText } from '../api';
 import { useI18n } from '../i18n';
+import { mapMemory } from '../lib/map-memory';
 import { ToneIcon } from './icons';
 import { MapView } from './MapView';
 import { Card } from './ui';
 import { WorldTabs } from './WorldTabs';
 
-/** The map of each world the accounts play, mirrored by the server, with its status. */
-export function MapCard() {
+/**
+ * The map of each world the accounts play, mirrored by the server, with its status. A
+ * village clicked on it opens in the village tab.
+ */
+export function MapCard({
+  selected,
+  onOpenVillage,
+}: {
+  /** The village open in the village tab, ringed on its world's map. */
+  selected: { world: string; id: number } | null;
+  onOpenVillage: (world: string, id: number) => void;
+}) {
   const i18n = useI18n();
   const { t } = i18n;
   const map = useQuery({ queryKey: ['map'], queryFn: api.getMap, refetchInterval: 60_000 });
@@ -17,7 +28,8 @@ export function MapCard() {
   const worldNames = new Map(
     (accounts.data ?? []).flatMap((account) => account.worlds.map((w) => [w.id, w.name])),
   );
-  const [chosen, setChosen] = useState<string | null>(null);
+  // The world shown last, as the map was left.
+  const [chosen, setChosen] = useState<string | null>(() => mapMemory.world());
 
   let content;
   if (map.isPending) {
@@ -38,11 +50,20 @@ export function MapCard() {
         <WorldTabs
           worlds={map.data.map((world) => ({ id: world.world, name: nameOf(world.world) }))}
           current={status.world}
-          onChoose={setChosen}
+          onChoose={(world) => {
+            mapMemory.showWorld(world);
+            setChosen(world);
+          }}
         />
         <WorldStatus status={status} name={nameOf(status.world)} />
         {status.mapTime && (
-          <MapView key={status.world} world={status.world} mapTime={status.mapTime} />
+          <MapView
+            key={status.world}
+            world={status.world}
+            mapTime={status.mapTime}
+            selectedId={selected?.world === status.world ? selected.id : null}
+            onOpenVillage={(id) => onOpenVillage(status.world, id)}
+          />
         )}
       </div>
     );

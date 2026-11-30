@@ -9,6 +9,7 @@ import type { AccountStore } from '../storage/account-store';
 import { withDruidTab, type BrowserWindows } from './browser-windows';
 import type { JobContext } from './controller';
 import { botCheckShown, pageNotRecognised, readGameData, type GameData } from './game-pages';
+import type { RestingPage } from './resting-page';
 
 /** A short pause before each page, so that Druid never rushes the game's server. */
 export const PAUSE_MS = 3000;
@@ -26,6 +27,11 @@ export interface GameSessionOptions {
   windows: BrowserWindows;
   pauseMs?: number;
   botCheckWaitMs?: number;
+  /**
+   * Draws the player's eye to the account's browser window, by its profile folder: in the
+   * app, its taskbar button flashes (see flashBrowserWindow).
+   */
+  attention?: (profileDir: string) => void;
 }
 
 /** What to tell the user when the game's bot check ends the run, solved or not. */
@@ -82,25 +88,29 @@ export async function withGame<T>(
     try {
       return await use(game);
     } catch (error) {
-      if (error instanceof BotCheckShown) throw await waitForPlayer(ctx, page, options, botCheck);
+      if (error instanceof BotCheckShown) {
+        throw await waitForPlayer(ctx, page, options, botCheck, profileDir);
+      }
       throw error;
     }
   });
 }
 
 /**
- * Asks the player to solve the game's bot check in Druid's tab, brought to the front, and
- * waits until they have, or have closed it. Druid never solves it. Returns the error that
- * ends the run.
+ * Asks the player to solve the game's bot check in Druid's tab, brought to the front with
+ * its window's taskbar button flashing, and waits until they have, or have closed it. Druid
+ * never solves it. Returns the error that ends the run.
  */
 async function waitForPlayer(
   ctx: JobContext,
   page: Page,
   options: GameSessionOptions,
   messages: BotCheckMessages,
+  profileDir: string,
 ): Promise<UserFacingError> {
   const waitMs = options.botCheckWaitMs ?? BOT_CHECK_WAIT_MS;
   await page.bringToFront().catch(() => undefined);
+  options.attention?.(profileDir);
   ctx.log('warn', message('logs.botCheck'));
   const solved = await ctx.step(message('steps.waitForBotCheck'), () =>
     botCheckSolved(page, ctx.signal, waitMs),
@@ -162,15 +172,20 @@ export class GamePages {
     return data;
   }
 
-  /** Whether the tab shows the village's rally point just as the player would open it. */
-  showsRallyPoint(village: number): boolean {
-    const url = new URL(this.page.url());
-    return (
-      url.pathname === '/game.php' &&
-      url.searchParams.get('screen') === 'place' &&
-      url.searchParams.get('village') === String(village) &&
-      [...url.searchParams.keys()].every((name) => name === 'screen' || name === 'village')
-    );
+  /** The game as the player opens it, in this world: for a link to it. */
+  get gameUrl(): string {
+    return new URL('/game.php?screen=overview', this.options.worldUrl).href;
+  }
+
+  /**
+   * Leaves Druid's tab on its resting page until the next task (see restingPage): the
+   * game's page, and its scripts, no longer run in it, and the tab strip shows the player
+   * to keep out. Nothing of it reaches the game.
+   */
+  async rest({ title, html }: RestingPage): Promise<void> {
+    if (this.page.url() === 'about:blank' && (await this.page.title()) === title) return;
+    await this.page.goto('about:blank');
+    await this.page.setContent(html, { waitUntil: 'domcontentloaded' });
   }
 
   /** Opens game.php with these parameters, in the village the game opened in unless given. */

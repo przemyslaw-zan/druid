@@ -65,7 +65,10 @@ export interface FakeGame {
   home: Record<string, number>;
   commands: FakeCommand[];
   reports: FakeReport[];
-  /** Shows the game's bot check on every game page while true. */
+  /**
+   * Shows the game's bot check on every game page while true, as the real game forces it:
+   * the body marked, hCaptcha loading, and none of the page's own content.
+   */
   botCheck?: boolean;
   /** A first church in the village, and the villages under its influence. */
   church?: { villages: number[] };
@@ -226,14 +229,21 @@ function fullPage(
         <meta charset="utf-8" />
         <title>Plemiona (testowa kopia gry)</title>
       </head>
-      <body>
+      ${
+        game.botCheck
+          ? raw(
+              '<script src="https://hcaptcha.com/1/api.js?onload=botProtectLoaded&amp;render=explicit&amp;custom=true"></script>',
+            )
+          : ''
+      }
+      <body ${game.botCheck ? raw('data-bot-protect="forced"') : ''}>
         <script>
           TribalWars.updateGameData(${raw(JSON.stringify(data).replaceAll('<', '\\u003c'))});
         </script>
         <table id="contentContainer">
           <tbody>
             <tr>
-              <td id="content_value">${game.botCheck ? botCheck() : ''} ${content}</td>
+              <td id="content_value">${game.botCheck ? '' : content}</td>
             </tr>
           </tbody>
         </table>
@@ -325,14 +335,6 @@ function churchPage(game: FakeGame) {
         </tr>
       </tbody>
     </table>`;
-}
-
-/** As the server renders it on a full page; the hCaptcha itself is left out. */
-function botCheck() {
-  return html`<div id="bot_check">
-    <h2>Ochrona botowa</h2>
-    <div class="captcha"></div>
-  </div>`;
 }
 
 // The target of a link with target=<village id> comes filled in, as in the real game.

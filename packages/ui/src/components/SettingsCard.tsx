@@ -8,6 +8,7 @@ import {
 import { errorText } from '../api';
 import { useSaveSettings, useSettings } from '../hooks/useSettings';
 import { useI18n } from '../i18n';
+import { NotificationSettings } from './NotificationSettings';
 import { Card, Checkbox, NumberField, Select } from './ui';
 
 /** Settings take effect as soon as they change; there is no Save button. */
@@ -42,6 +43,9 @@ export function SettingsCard() {
   return (
     <Card title={t('settings.title')}>
       {content}
+      <div className="mt-4">
+        <NotificationSettings />
+      </div>
       <p role="status" className="mt-3 text-xs text-ink-2 empty:hidden">
         {save.isPending ? t('settings.saving') : save.isSuccess ? t('settings.saved') : ''}
       </p>

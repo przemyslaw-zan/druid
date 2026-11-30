@@ -7,6 +7,7 @@ import { durationText, worldsOf } from '../lib/game';
 import { rich } from '../lib/rich';
 import { ResourceTotal } from './ResourceIcon';
 import { DayColumns, type DayHover } from './DayColumns';
+import { InfoTip } from './InfoTip';
 import { Button, Card } from './ui';
 import { WorldTabs } from './WorldTabs';
 
@@ -272,11 +273,13 @@ function ChartBlock({
 }) {
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h4 className="text-sm font-medium">{title}</h4>
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <div className="flex items-center gap-1">
+          <h4 className="text-sm font-medium">{title}</h4>
+          {hint && <InfoTip topic={title}>{hint}</InfoTip>}
+        </div>
         {figure && <span className="text-sm tabular-nums">{figure}</span>}
       </div>
-      {hint && <p className="text-xs text-ink-2">{hint}</p>}
       {legend}
       {children}
     </div>

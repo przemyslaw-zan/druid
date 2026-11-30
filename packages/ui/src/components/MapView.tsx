@@ -1,13 +1,12 @@
 import type { Command, GameVillage, MapVillage } from '@druid/shared';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, errorText } from '../api';
+import { useWorldMap } from '../hooks/useWorldMap';
 import { useI18n } from '../i18n';
 import {
   distance,
   KIND_COLORS,
-  loadWorld,
-  ownerLabel,
   parseCoordinates,
   VILLAGE_KINDS,
   villageKind,
@@ -16,10 +15,11 @@ import {
   type Point,
   type VillageKind,
 } from '../lib/map';
+import { mapMemory } from '../lib/map-memory';
 import { MOVEMENT_KINDS, NO_TROOPS, type MovementKind, type Troops } from '../lib/movements';
+import { InfoTip } from './InfoTip';
 import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
 import { Button, TextField } from './ui';
-import { VillagePanel } from './VillagePanel';
 
 /** Where the map starts when no account has a village in the world yet. */
 const WORLD_CENTRE: Point = { x: 500, y: 500 };
@@ -27,23 +27,31 @@ const WORLD_CENTRE: Point = { x: 500, y: 500 };
 const LIST_LIMIT = 200;
 const ZOOM_STEP = 1.5;
 
-/** The world's map: dragged and zoomed on a canvas, or read as a list. */
-export function MapView({ world, mapTime }: { world: string; mapTime: string }) {
+/**
+ * The world's map: dragged and zoomed on a canvas, or read as a list. A village clicked on
+ * it, or an arrow of troops going to one, opens it in the village tab; coming back, the
+ * map is where it was left (see mapMemory).
+ */
+export function MapView({
+  world,
+  mapTime,
+  selectedId,
+  onOpenVillage,
+}: {
+  world: string;
+  mapTime: string;
+  /** The village open in the village tab, ringed on the map. */
+  selectedId: number | null;
+  onOpenVillage: (id: number) => void;
+}) {
   const i18n = useI18n();
   const { t } = i18n;
   const hintId = useId();
   const canvas = useRef<MapCanvasHandle>(null);
-
-  const accounts = useQuery({
-    queryKey: ['map', world, 'accounts'],
-    queryFn: () => api.getMapAccounts(world),
-  });
-  const villages = useQuery({
-    queryKey: ['map', world, 'villages', mapTime],
-    queryFn: () => api.getWorldMap(world),
-    select: loadWorld,
-    placeholderData: keepPreviousData,
-  });
+  const worldMap = useWorldMap(world, mapTime);
+  const { accounts, villages, loaded, ownVillages, ownPlayers, ownerOf, kindOf } = worldMap;
+  // Read once: the map then starts where it was left.
+  const [place] = useState(() => mapMemory.place(world));
   // The accounts' troop movements, as read in the game; what Druid sent expects some loot.
   const game = useQuery({ queryKey: ['game', world], queryFn: () => api.getGame(world) });
   const farming = useQuery({
@@ -65,18 +73,6 @@ export function MapView({ world, mapTime }: { world: string; mapTime: string }) 
     return { commands, villages: villagesById, config: game.data.config, expected };
   }, [game.data, farming.data]);
 
-  const ownVillages = useMemo(
-    () => (accounts.data ?? []).flatMap((account) => account.villages),
-    [accounts.data],
-  );
-  const ownPlayers = useMemo(
-    () =>
-      new Set(
-        (accounts.data ?? []).flatMap((account) => (account.player ? [account.player.id] : [])),
-      ),
-    [accounts.data],
-  );
-  const loaded = villages.data;
   const kinds = useMemo(
     () => (loaded ? loaded.villages.map((village) => villageKind(village, ownPlayers)) : []),
     [loaded, ownPlayers],
@@ -85,8 +81,7 @@ export function MapView({ world, mapTime }: { world: string; mapTime: string }) 
   const [homeId, setHomeId] = useState<number | null>(null);
   const home = ownVillages.find((village) => village.id === homeId) ?? ownVillages[0];
   const [inView, setInView] = useState<{ bounds: Bounds; centre: Point } | null>(null);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [asList, setAsList] = useState(false);
+  const [asList, setAsList] = useState(() => mapMemory.listed());
   const [typed, setTyped] = useState('');
   const [typedError, setTypedError] = useState(false);
 
@@ -100,13 +95,6 @@ export function MapView({ world, mapTime }: { world: string; mapTime: string }) 
       </p>
     );
   }
-
-  const ownerOf = (village: MapVillage) =>
-    ownerLabel(village, loaded, t('map.noOwner'), (player, tribe) =>
-      t('map.playerWithTribe', { player, tribe }),
-    );
-  const kindOf = (village: MapVillage): VillageKind => villageKind(village, ownPlayers);
-  const selected = loaded.villages.find((village) => village.id === selectedId);
 
   const goTo = (event: FormEvent) => {
     event.preventDefault();
@@ -176,7 +164,17 @@ export function MapView({ world, mapTime }: { world: string; mapTime: string }) 
               </Button>
             </>
           )}
-          <Button aria-pressed={asList} onClick={() => setAsList(!asList)} className="ml-1">
+          <InfoTip topic={t('map.title')} id={hintId}>
+            {t('map.dragHint')}
+          </InfoTip>
+          <Button
+            aria-pressed={asList}
+            onClick={() => {
+              mapMemory.showList(!asList);
+              setAsList(!asList);
+            }}
+            className="ml-1"
+          >
             {asList ? t('map.showMap') : t('map.showList')}
           </Button>
         </div>
@@ -192,16 +190,15 @@ export function MapView({ world, mapTime }: { world: string; mapTime: string }) 
           kinds={kinds}
           troops={troops}
           home={home}
-          start={home ?? WORLD_CENTRE}
+          start={place?.centre ?? home ?? WORLD_CENTRE}
+          zoom={place?.scale}
           selectedId={selectedId}
           ownerOf={ownerOf}
           hintId={hintId}
-          onSelect={setSelectedId}
+          onSelect={onOpenVillage}
           onMove={(bounds, centre) => setInView({ bounds, centre })}
+          onView={(left) => mapMemory.remember(world, left)}
         />
-        <p id={hintId} className="text-xs text-ink-2">
-          {t('map.dragHint')}
-        </p>
       </div>
       {asList && inView && (
         <VillageList
@@ -209,20 +206,7 @@ export function MapView({ world, mapTime }: { world: string; mapTime: string }) 
           from={home ?? inView.centre}
           kindOf={kindOf}
           ownerOf={ownerOf}
-          onSelect={setSelectedId}
-        />
-      )}
-
-      {selected && (
-        <VillagePanel
-          key={selected.id}
-          world={world}
-          villageId={selected.id}
-          mapTime={mapTime}
-          home={home}
-          color={KIND_COLORS[kindOf(selected)]}
-          ownerName={ownerOf(selected)}
-          onClose={() => setSelectedId(null)}
+          onSelect={onOpenVillage}
         />
       )}
     </div>

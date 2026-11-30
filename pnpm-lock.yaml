@@ -190,6 +190,9 @@ importers:
       globals:
         specifier: ^17.14.0
         version: 17.14.0
+      playwright-core:
+        specifier: ^1.65.1
+        version: 1.65.1
       postject:
         specifier: 1.0.0-alpha.6
         version: 1.0.0-alpha.6

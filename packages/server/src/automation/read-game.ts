@@ -1,5 +1,6 @@
 import {
   accountKey,
+  createTranslator,
   message,
   type Command,
   type GameVillage,
@@ -26,6 +27,7 @@ import {
 } from './game-pages';
 import { accountIn, withGame, type GamePages, type GameSessionOptions } from './game-session';
 import { PLEMIONA_URL } from './plemiona';
+import { restingPage } from './resting-page';
 
 export { BOT_CHECK_WAIT_MS } from './game-session';
 
@@ -41,8 +43,14 @@ export interface ReadGameOptions {
   windows: BrowserWindows;
   /** For the world's public settings. */
   fetch?: typeof fetch;
+  /** Draws the player's eye to the account's browser window (see GameSessionOptions). */
+  attention?: (profileDir: string) => void;
   /** Where the game's icons are kept, once a page has shown where to get them. */
   icons?: GameIcons;
+  /** Druid's UI, for the resting page's link to it; none where unknown. */
+  appUrl?: () => string | undefined;
+  /** When the account's farming loop next starts a cycle in the world, if it waits for one. */
+  nextCycleAt?: (world: string, username: string) => Date | null;
   pauseMs?: number;
   botCheckWaitMs?: number;
   now?: () => Date;
@@ -84,26 +92,32 @@ async function readGame(ctx: JobContext, options: ReadGameOptions, target: GameT
     },
     async (game) => {
       const own = { ...target, username: account.username };
-      const read = await readAccount(ctx, game, store, own, options);
-      await restOnRallyPoint(ctx, game, read.villages[0]?.village);
+      await readAccount(ctx, game, store, own, options);
+      await restDruidTab(ctx, game, {
+        appUrl: options.appUrl?.(),
+        nextAt: options.nextCycleAt?.(target.world, account.username) ?? null,
+      });
     },
   );
 }
 
 /**
- * Ends a task on the village's rally point, as the player would open it, so that between
- * tasks Druid's tab always rests on the same page.
+ * Ends a task with Druid's tab on its resting page (see GamePages.rest): between tasks it
+ * always shows the same page, which marks the tab as Druid's, counts down to the next task
+ * and opens the game, or Druid, in a new tab.
  */
-export async function restOnRallyPoint(
+export async function restDruidTab(
   ctx: JobContext,
   game: GamePages,
-  village: GameVillage | undefined,
+  { appUrl, nextAt }: { appUrl: string | undefined; nextAt: Date | null },
 ): Promise<void> {
-  if (!village || game.showsRallyPoint(village.id)) return;
-  const label = `${village.name} (${village.x}|${village.y})`;
-  await ctx.step(message('steps.rest', { village: label }), () =>
-    game.open({ village: village.id, screen: 'place' }),
-  );
+  const { language } = ctx.settings;
+  const page = restingPage(createTranslator(language), language, {
+    gameUrl: game.gameUrl,
+    appUrl,
+    nextAt,
+  });
+  await ctx.step(message('steps.rest'), () => game.rest(page));
 }
 
 /** How a task opens the account's game, from the reading options. */
@@ -115,6 +129,7 @@ export function sessionOptions(options: ReadGameOptions, world: string): GameSes
     windows: options.windows,
     pauseMs: options.pauseMs,
     botCheckWaitMs: options.botCheckWaitMs,
+    attention: options.attention,
   };
 }
 

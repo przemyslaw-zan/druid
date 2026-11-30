@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
 import { I18nProvider } from '../i18n';
@@ -29,6 +29,14 @@ export function wholeText(text: string | RegExp) {
     element !== null &&
     matches(element.textContent) &&
     ![...element.children].some((child) => matches(child.textContent));
+}
+
+/** The explanation behind the (i) icon about `topic` ("Więcej informacji: <topic>"). */
+export function infoAbout(topic: string): HTMLElement {
+  const icon = screen.getByRole('button', { name: `Więcej informacji: ${topic}` });
+  const tip = document.getElementById(icon.getAttribute('aria-describedby') ?? '');
+  if (!tip) throw new Error(`No explanation for ${topic}`);
+  return tip;
 }
 
 interface Reply {

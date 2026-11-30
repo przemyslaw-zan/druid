@@ -12,6 +12,7 @@
     "stats": "Skuteczność",
     "troops": "Wojska",
     "map": "Mapa",
+    "village": "Wioska",
     "activity": "Aktywność",
     "accounts": "Konta",
     "settings": "Ustawienia"
@@ -21,6 +22,20 @@
     "lost": "Brak połączenia",
     "reconnecting": "Ponowne łączenie z Druidem…"
   },
+  "resting": {
+    "title": "Druid – nie używaj tej karty",
+    "heading": "Tę kartę zajmuje Druid",
+    "next": "Następne zadanie o {time}, za {left}.",
+    "soon": "Następne zadanie zaraz się zacznie.",
+    "play": "Druid wysyła z niej ataki i czyta raporty, a między zadaniami zostawia ją na tej stronie. Graj w innej karcie tego okna. Gdy Druid zacznie następne zadanie, ta karta sama przejdzie do gry.",
+    "paused": "Żeby zajrzeć do gry w tej karcie, najpierw wstrzymaj farmienie w Druidzie.",
+    "openGame": "Otwórz Plemiona w nowej karcie",
+    "openApp": "Otwórz Druida w nowej karcie"
+  },
+  "info": {
+    "more": "Więcej informacji",
+    "about": "Więcej informacji: {topic}"
+  },
   "tab": {
     "running": "{doing} · Druid",
     "busy": "Pracuje · Druid",
@@ -29,11 +44,14 @@
     "due": "Cykl zaraz · Druid",
     "idle": "Bezczynny · Druid",
     "connecting": "Łączenie · Druid",
-    "disconnected": "Brak połączenia · Druid"
+    "disconnected": "Brak połączenia · Druid",
+    "botCheck": "⚠ Ochrona botowa! · Druid",
+    "botCheckHint": "Rozwiąż ją w oknie gry · Druid"
   },
   "status": {
     "idle": "Bezczynny",
     "running": "Pracuje",
+    "botCheck": "Czeka na Ciebie",
     "stopping": "Zatrzymywanie…",
     "lastCompleted": "ostatnie zadanie zakończone",
     "lastFailed": "ostatnie zadanie nie powiodło się",
@@ -73,7 +91,24 @@
     "relicHuntingHint": "W światach z reliktami: relikt może znaleźć tylko bitwa, w której walczyło co najmniej 5% ludności wioski, a dziennie najwyżej 2. Dopóki dziś znaleziono mniej, jeden atak naraz idzie tak duży.",
     "saving": "Zapisywanie…",
     "saved": "Zapisano.",
-    "saveFailed": "Nie udało się zapisać ustawień."
+    "saveFailed": "Nie udało się zapisać ustawień.",
+    "notifications": "Powiadomienia",
+    "notificationsHint": "Gdy gra poprosi o rozwiązanie ochrony botowej, Druid pokaże powiadomienie Windows. Pokazuje je ta karta przeglądarki, więc musi być otwarta (może być w tle).",
+    "notificationsGranted": "Powiadomienia są włączone.",
+    "notificationsDefault": "Powiadomienia są wyłączone: przeglądarka jeszcze o nie nie pytała albo pytanie zostało zamknięte.",
+    "notificationsDenied": "Powiadomienia są zablokowane w przeglądarce.",
+    "notificationsUnsupported": "Ta przeglądarka nie pokazuje powiadomień.",
+    "notificationsEnable": "Włącz powiadomienia",
+    "notificationsAskAgain": "Zapytaj ponownie",
+    "notificationsUnblock": "Po zablokowaniu przeglądarka nie pozwala stronie zapytać ponownie. Kliknij ikonę obok adresu strony (kłódkę albo „i”), przy „Powiadomienia” wybierz „Zezwalaj” albo zresetuj uprawnienie. Ta sekcja sama to zauważy.",
+    "notificationsStillDenied": "Przeglądarka odpowiedziała bez pytania: powiadomienia nadal są zablokowane. Odblokuj je tak, jak opisano wyżej.",
+    "notificationsTest": "Wyślij próbne powiadomienie"
+  },
+  "notify": {
+    "botCheckTitle": "Druid: ochrona botowa",
+    "botCheckBody": "Gra prosi o rozwiązanie ochrony botowej. Rozwiąż ją w oknie gry – Druid poczeka.",
+    "testTitle": "Druid: powiadomienia działają",
+    "testBody": "Tak Druid da znać, gdy gra poprosi o rozwiązanie ochrony botowej."
   },
   "activity": {
     "title": "Aktywność",
@@ -145,7 +180,13 @@
     "movementExpected": "spodziewany łup {expected}"
   },
   "village": {
-    "close": "Zamknij",
+    "title": "Wioska",
+    "description": "Wioska kliknięta na mapie: czyja jest, jak rosły jej punkty, szacunek łupu i raporty z ataków na nią. Mapa zostaje tam, gdzie ją zostawiono.",
+    "none": "Kliknij wioskę na mapie, a tutaj zobaczysz jej szczegóły.",
+    "toMap": "Przejdź do mapy",
+    "showOnMap": "Pokaż na mapie",
+    "noMap": "Mapa tego świata nie jest jeszcze pobrana.",
+    "notOnMap": "Tej wioski nie ma na mapie świata.",
     "loading": "Wczytywanie wioski…",
     "owner": "Właściciel",
     "points": "Punkty",
@@ -369,7 +410,7 @@
     "planAttacks": "Planowanie ataków",
     "sendAttack": "Wysyłanie ataku: {village}",
     "tryAttack": "Próba ataku: {village}",
-    "rest": "Powrót na plac: {village}",
+    "rest": "Odkładanie karty Druida do następnego zadania",
     "sendScout": "Wysyłanie zwiadu: {village}",
     "tryScout": "Próba zwiadu: {village}",
     "readRelics": "Sprawdzanie skarbca"
@@ -546,7 +587,7 @@
     "pauseHint": "Wstrzymanie nie przerywa tego, co Druid właśnie robi: kończy bieżący atak i czeka. Możesz wtedy zajrzeć do gry w jego oknie przeglądarki; po wznowieniu Druid najpierw odczyta grę od nowa.",
     "paused": "Farmienie wstrzymane. Możesz grać w oknie przeglądarki Druida; kliknij „Wznów”, gdy skończysz.",
     "pausing": "Wstrzymywanie: Druid kończy bieżący atak…",
-    "window": "Druid pracuje w pierwszej karcie swojego okna przeglądarki, które zostaje otwarte. Graj w innej karcie tego okna (Ctrl+T), a w karcie Druida tylko po wstrzymaniu farmienia.",
+    "window": "Druid pracuje w pierwszej karcie swojego okna przeglądarki, które zostaje otwarte. Między zadaniami ta karta nazywa się „Druid – nie używaj tej karty”. Graj w innej karcie tego okna (Ctrl+T), a w karcie Druida tylko po wstrzymaniu farmienia.",
     "scout": "zwiad",
     "scoutOnTheWay": "zwiad · w drodze",
     "scoutBack": "zwiad wrócił z raportem"

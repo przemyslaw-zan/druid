@@ -2,7 +2,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
-import { tabTitle } from '../lib/status';
+import { tabTitle, waitingForPlayer } from '../lib/status';
 import type { LiveRun } from './useLiveRun';
 
 /** How often the farming loops are asked when their next cycles are. */
@@ -11,6 +11,7 @@ const FARMING_REFRESH_MS = 15_000;
 /**
  * Shows in the browser tab's title what Druid is doing, or how long until its next farming
  * cycle, counting down every second; so it can be seen from another tab, e.g. the game.
+ * While the game's bot check waits for the player, it blinks.
  */
 export function useTabTitle(live: LiveRun): void {
   const i18n = useI18n();
@@ -31,7 +32,9 @@ export function useTabTitle(live: LiveRun): void {
       status.state === 'waiting' && status.nextAt ? [Date.parse(status.nextAt)] : [],
     );
   const nextAt = waiting.length > 0 ? Math.min(...waiting) : null;
-  const now = useSeconds(live.status?.state === 'idle' && nextAt !== null);
+  const now = useSeconds(
+    (live.status?.state === 'idle' && nextAt !== null) || waitingForPlayer(live.status),
+  );
   const title = tabTitle(live.status, live.connected, nextAt, now, i18n);
 
   useEffect(() => {

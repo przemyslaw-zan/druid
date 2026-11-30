@@ -20,6 +20,7 @@ import { useRun } from '../hooks/useRun';
 import { useI18n } from '../i18n';
 import { commandText, countdown, unitName, unitOrder, unitsAway, worldsOf } from '../lib/game';
 import { ToneIcon } from './icons';
+import { InfoTip } from './InfoTip';
 import { RunResult } from './RunResult';
 import { Button, Card } from './ui';
 import { UnitIcon, Units } from './UnitIcon';
@@ -215,7 +216,10 @@ function VillageUnits({
 
   return (
     <div className="space-y-2">
-      <h4 className="text-sm font-semibold">{label}</h4>
+      <div className="flex items-center gap-1">
+        <h4 className="text-sm font-semibold">{label}</h4>
+        <InfoTip topic={t('game.farming')}>{t('game.limitsHint')}</InfoTip>
+      </div>
       {units.length === 0 ? (
         <p className="text-sm text-ink-2">{t('game.noUnits')}</p>
       ) : (
@@ -269,7 +273,6 @@ function VillageUnits({
               </tbody>
             </table>
           </div>
-          <p className="text-xs text-ink-2">{t('game.limitsHint')}</p>
           {save.isError && (
             <p role="alert" className="text-sm text-critical-ink">
               {t('game.limitSaveFailed')} {errorText(save.error, i18n)}

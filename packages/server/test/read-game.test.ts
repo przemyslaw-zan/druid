@@ -214,8 +214,18 @@ describe('reading the game', () => {
       'steps.readReports',
       'steps.rest',
     ]);
-    // It ends on the rally point, where Druid's tab rests between tasks.
-    expect(harness.site.gameRequests.at(-1)).toBe(`village=${WARSCHAU.id}&screen=place`);
+    // Its tab then rests on Druid's own page, marked for the player to keep out, with
+    // the game, and Druid, a click away in a new tab. No farming waits: no countdown.
+    const tab = harness.contexts.at(-1)!.pages()[0]!;
+    expect(tab.url()).toBe('about:blank');
+    expect(await tab.title()).toBe('Druid – nie używaj tej karty');
+    const game = tab.getByRole('link', { name: 'Otwórz Plemiona w nowej karcie' });
+    expect(await game.getAttribute('href')).toBe(`${harness.site.url}game.php?screen=overview`);
+    expect(await game.getAttribute('target')).toBe('_blank');
+    expect(
+      await tab.getByRole('link', { name: 'Otwórz Druida w nowej karcie' }).getAttribute('href'),
+    ).toBe(`${harness.app.url}/`);
+    expect(await tab.locator('#next').count()).toBe(0);
     expect(events).toContainEqual(
       expect.objectContaining({ message: { key: 'logs.newReports', params: { count: 13 } } }),
     );
@@ -396,8 +406,10 @@ describe('the game’s bot check', () => {
 
     const { lastRun } = harness.app.controller.status;
     expect(lastRun).toMatchObject({ outcome: 'failed', error: { key: 'errors.botCheckSolved' } });
-    // The game's window is visible: the player can see the check, and play in it.
+    // The game's window is visible: the player can see the check, and play in it. Druid
+    // called them to it (in the app, its taskbar button flashes).
     expect(harness.launches.slice(-1)).toEqual([{ headless: false }]);
+    expect(harness.attentions).toHaveLength(1);
     // Nothing was read once the check appeared.
     expect(harness.site.gameRequests.every((query) => query.startsWith('screen=overview'))).toBe(
       true,
@@ -438,7 +450,9 @@ describe('Druid’s browser window', () => {
 
     // One window for both reads (the other launch was the login window).
     expect(harness.launches).toHaveLength(2);
-    expect(window.pages().some((page) => page.url().includes('game.php'))).toBe(true);
+    // Druid's tab is in it, resting on its own page between the reads.
+    const titles = await Promise.all(window.pages().map((page) => page.title()));
+    expect(titles).toContain('Druid – nie używaj tej karty');
     await window.close();
     const status = await harness.readGame('Gracz_1');
     expect(status.lastRun?.outcome).toBe('completed');

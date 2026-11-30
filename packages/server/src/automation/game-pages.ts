@@ -114,9 +114,12 @@ export function parseChurchInfluence(html: string): number[] {
 
 // The game's bot check ("Ochrona botowa"): on a full page the server renders #bot_check; the
 // game's script adds the others (a row over the page, a dialog, or a quest while pending).
+// When the game forces it before anything else, as on 2026-11-30, it marks the page's body
+// (data-bot-protect="forced") and loads hCaptcha for it; its script draws the box only
+// later, so the page as first read has none of the rest.
 const BOT_CHECK_ELEMENTS =
-  '#bot_check, #botprotection_quest, #popup_box_bot_protection, .bot-protection-row, .bot-protection-blur';
-const BOT_CHECK_SCRIPT = /BotProtect\.show\(|"bot_protect"\s*:\s*"[a-z]/;
+  '#bot_check, #botprotection_quest, #popup_box_bot_protection, .bot-protection-row, .bot-protection-blur, body[data-bot-protect]';
+const BOT_CHECK_SCRIPT = /BotProtect\.show\(|"bot_protect"\s*:\s*"[a-z]|onload=botProtectLoaded/;
 
 /** Whether the game is asking the player to prove they aren't a bot. */
 export function botCheckShown(html: string): boolean {

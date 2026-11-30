@@ -1,5 +1,7 @@
 # Druid
 
+<img src="assets/druid-256.png" alt="Druid's picture: a druid in a leafy green hood, with antlers, smoking a pipe" width="128" align="right">
+
 Druid automates the browser game Plemiona (https://www.plemiona.pl/). It works in a real
 browser and is controlled from a local web UI, which shows what it is doing as it happens.
 For now it does one thing: **adding an account**. Druid opens plemiona.pl in a browser
@@ -43,6 +45,7 @@ and run tests from the editor.
 | `pnpm check`            | Everything CI checks: formatting, lint, types and all tests                     |
 | `pnpm package`          | Builds `dist/Druid/` and `dist/Druid-<version>-win-x64.zip`                     |
 | `pnpm package:smoke`    | Starts the packaged `Druid.exe` with Node.js off the PATH and checks UI and API |
+| `pnpm icons`            | Makes the icons (exe, browser tabs, UI, README) from `assets/druid.png`         |
 
 CI (`.github/workflows/ci.yml`) runs `pnpm check`, then builds and smoke-tests the package on
 a Windows runner and keeps the zip as a build artifact. No test touches the real site. Each
@@ -72,10 +75,14 @@ scripts/        packaging and the packaged-app smoke test
 
 ## How it works
 
-- **The UI** has a tab per section: Farmienie, Skuteczność, Wojska, Mapa, Aktywność,
-  Konta and Ustawienia. Only the open tab's card is loaded, and the address keeps which
-  one it is (`#map`), so reloading and the Back button keep it. Farmienie opens first, or
-  Konta while there is no account. The header shows what Druid is doing and, while a task
+- **The UI** has a tab per section: Farmienie, Skuteczność, Wojska, Mapa, Wioska,
+  Aktywność, Konta and Ustawienia. Only the open tab's card is loaded, and the address
+  keeps which one it is (`#map`, or `#village/pl236/1971` for a village), so reloading and
+  the Back button keep it. Farmienie opens first, or Konta while there is no account.
+  Explanations of sections, buttons and settings sit behind (i) icons. Each shows its
+  explanation while the pointer is on it or it has the keyboard's focus, and keeps it after
+  a click or tap until a click elsewhere or Escape. Screen readers hear it with the icon,
+  and a setting's field has it as its description. The header shows what Druid is doing and, while a task
   runs, the Stop button. So does the browser tab's title, to be seen from another tab (the
   game, say): the current step, or a countdown to the next farming cycle ("Cykl za
   0:12:34 · Druid"). A background tab's own timers slow to once a minute, so a small worker
@@ -122,18 +129,35 @@ scripts/        packaging and the packaged-app smoke test
   stays over the continents that have villages plus one empty continent around them;
   anything further out is shaded as the end of the map. The
   same villages can be shown as a list sorted by distance, which also serves keyboard and
-  screen reader users. Clicking a village shows its owner, distance and points over time
-  (`/accounts` and `/villages/<id>`), and the reports of the account's attacks on it.
+  screen reader users. Clicking a village (or an arrow of troops going to one) opens it in
+  the Wioska tab: its owner, distance and points over time (`/accounts` and
+  `/villages/<id>`), and the reports of the account's attacks on it. "Pokaż na mapie" goes
+  back with it in the middle. The map is where it was left whenever its tab opens again:
+  the world, the middle square, the zoom and list or map are kept while the page is open
+  (`lib/map-memory.ts`).
 - **Druid's browser window** (`automation/browser-windows.ts`): each account's window opens,
   visible, the first time Druid needs its game, and stays open until Druid stops or the
   player closes it. Druid works in a tab of its own, the window's first; the player plays
   in another tab of the same window, which shares the login and the game session, so
   Druid doesn't log them out the way it would another browser. A new tab would come to the
   front, so Druid keeps its tab rather than opening one for each task, and opens it again
-  only if the player closed it. Stop closes Druid's tab, never the window. Each task leaves
-  the tab on the rally point of the village the game opened in, so between tasks it always
-  shows the same page. The exception is a cycle the player paused: the tab stays as it is
-  for them.
+  only if the player closed it. Stop closes Druid's tab, never the window. Each task ends
+  with the tab on a page of Druid's own (`automation/resting-page.ts`), written into
+  `about:blank`, so the game sees nothing of it and its own scripts stop running in the
+  tab. The page is titled "Druid – nie używaj tej karty" and has Druid's icon, so the
+  tab strip shows the player which tab to keep out of.
+  - **Countdown:** it counts down to Druid's next task in the page itself (not its title):
+    the farming cycle's next one, or after "Odśwież", the farming loop's.
+  - **Links:** buttons open the game (the world's `game.php`, in the window's session, so
+    logged in) and Druid's UI in a new tab. In development the UI's address is Vite's
+    (`AppOptions.uiUrl`).
+  - **Notes:** it says to play in another tab, and to pause farming before looking at the
+    game in this one.
+
+  The next task enters the game from there. Two cases leave the tab as it is instead: a
+  cycle the player paused, for them to look at it, and the game's bot check, for them to
+  solve it.
+
 - **Reading the game** is a run, started by "Odśwież" in the Wojska tab
   (`POST /api/game/<world>/read`). It only opens pages; nothing is sent. In Druid's tab it
   enters the world through the game session the window has already (`game.php`), or else
@@ -159,12 +183,27 @@ scripts/        packaging and the packaged-app smoke test
   world's public settings (`interface.php`: speeds, and each unit's speed and carry) are
   fetched once. Druid pauses briefly before each page.
 - **The game's bot check** ("Ochrona botowa"): every page is checked for it before it is
-  read. When it appears, Druid stops, brings its tab to the front and waits, however long
-  it takes, for the player to solve it there. Druid never solves it. The run then ends:
-  the next "Odśwież" reads the game again, and the farming loop carries on 5 seconds after
-  a solved check. If the player closes Druid's tab or window instead, the loop turns
-  itself off. A login that has expired ends the run with a request to add the account
-  again.
+  read. When the game forces it before anything else, it marks the page's body
+  (`data-bot-protect="forced"`) and loads hCaptcha, and its script draws the box only
+  later, so the marks are what Druid looks for. When it appears, Druid stops, brings its
+  tab to the front and waits, however long it takes, for the player to solve it there.
+  Druid never solves it. To call the player:
+  - the window's taskbar button flashes until they open it (`FlashWindowEx`, through
+    PowerShell);
+  - the activity log says what to do;
+  - the header shows "Czeka na Ciebie";
+  - the UI's tab title blinks "⚠ Ochrona botowa!";
+  - a Windows notification, shown by the UI's tab (open, perhaps in the background) once
+    the user has allowed it in Ustawienia → Powiadomienia. That section says whether the
+    browser allows them, can send a test one, and asks again. After a block the browser
+    answers without asking, so the section explains how to allow them in the site's
+    settings and notices when that is done.
+
+  The run then ends: the next "Odśwież" reads the game again, and the farming loop carries
+  on 5 seconds after a solved check. If the player closes Druid's tab or window instead,
+  the loop turns itself off. A login that has expired ends the run with a request to add
+  the account again.
+
 - **The farming plan** (the Farmienie tab, `GET /api/game/<world>/plan`) shows where Druid
   would send the units now, which is what the farming loop sends. There is no list of
   targets: every barbarian village on the map may be farmed, and so may the villages of
@@ -479,4 +518,11 @@ closing its console window stops it. Starting it again just reopens the UI of th
 is already running.
 
 `Druid.exe` is not signed, so Windows SmartScreen warns the first time it starts; sign it
-before distributing it beyond the team. To give it an icon, add `assets/druid.ico`.
+before distributing it beyond the team. Its icon is `assets/druid.ico`.
+
+Druid's picture is `assets/druid.png`. `pnpm icons` makes the icons from it, with Edge
+doing the resizing: the exe's (`assets/druid.ico`, 16 to 256 px), the browser tab's
+(`packages/ui/public/favicon.ico`), the UI header's (`druid-192.png` beside it), the
+README's (`assets/druid-256.png`) and the resting page's, as data URLs in
+`packages/server/src/automation/resting-icons.ts`. They are committed, so run it again only
+when the picture changes.
