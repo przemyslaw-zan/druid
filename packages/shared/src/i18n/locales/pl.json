@@ -106,7 +106,7 @@
   },
   "notify": {
     "botCheckTitle": "Druid: ochrona botowa",
-    "botCheckBody": "Gra prosi o rozwiązanie ochrony botowej. Rozwiąż ją w oknie gry – Druid poczeka.",
+    "botCheckBody": "Gra prosi o rozwiązanie ochrony botowej. Rozwiąż ją w oknie gry: na stronie albo w zadaniu „Ochrona botowa” (z napisem „Nowe”) po lewej. Druid poczeka.",
     "testTitle": "Druid: powiadomienia działają",
     "testBody": "Tak Druid da znać, gdy gra poprosi o rozwiązanie ochrony botowej."
   },
@@ -453,6 +453,7 @@
     },
     "noNewReports": "Nie ma nowych raportów.",
     "botCheck": "Gra wyświetliła ochronę botową. Rozwiąż ją w karcie Druida w oknie przeglądarki – Druid sam jej nie rozwiązuje i poczeka, aż to zrobisz.",
+    "botCheckQuest": "Gra prosi o ochronę botową: w karcie Druida po lewej, wśród zadań, czeka „Ochrona botowa” z napisem „Nowe”. Kliknij ją i rozwiąż – Druid sam jej nie rozwiązuje i poczeka, aż to zrobisz.",
     "farmPlanned": {
       "one": "Plan: {count} atak z jednostek: {units}.",
       "few": "Plan: {count} ataki z jednostek: {units}.",

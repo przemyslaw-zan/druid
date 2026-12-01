@@ -8,7 +8,14 @@ import { UserFacingError } from '../errors';
 import type { AccountStore } from '../storage/account-store';
 import { withDruidTab, type BrowserWindows } from './browser-windows';
 import type { JobContext } from './controller';
-import { botCheckShown, pageNotRecognised, readGameData, type GameData } from './game-pages';
+import {
+  botCheckOf,
+  botCheckQuestShown,
+  pageNotRecognised,
+  readGameData,
+  type BotCheck,
+  type GameData,
+} from './game-pages';
 import type { RestingPage } from './resting-page';
 
 /** A short pause before each page, so that Druid never rushes the game's server. */
@@ -40,11 +47,14 @@ export interface BotCheckMessages {
   unsolved: TranslationKey;
 }
 
-/** The game asked for its bot check; Druid never solves it. */
+/** The game asked for its bot check, blocking the game or as a quest; Druid never solves it. */
 export class BotCheckShown extends UserFacingError {
   override name = 'BotCheckShown';
 
-  constructor(readonly url: string) {
+  constructor(
+    readonly url: string,
+    readonly check: BotCheck,
+  ) {
     super(message('errors.botCheckShown'));
   }
 }
@@ -89,7 +99,7 @@ export async function withGame<T>(
       return await use(game);
     } catch (error) {
       if (error instanceof BotCheckShown) {
-        throw await waitForPlayer(ctx, page, options, botCheck, profileDir);
+        throw await waitForPlayer(ctx, page, options, botCheck, profileDir, error.check);
       }
       throw error;
     }
@@ -107,23 +117,38 @@ async function waitForPlayer(
   options: GameSessionOptions,
   messages: BotCheckMessages,
   profileDir: string,
+  check: BotCheck,
 ): Promise<UserFacingError> {
   const waitMs = options.botCheckWaitMs ?? BOT_CHECK_WAIT_MS;
   await page.bringToFront().catch(() => undefined);
   options.attention?.(profileDir);
-  ctx.log('warn', message('logs.botCheck'));
+  // As a quest it is easy to miss: the log says where it is.
+  ctx.log('warn', message(check === 'quest' ? 'logs.botCheckQuest' : 'logs.botCheck'));
   const solved = await ctx.step(message('steps.waitForBotCheck'), () =>
     botCheckSolved(page, ctx.signal, waitMs),
   );
   return new UserFacingError(message(solved ? messages.solved : messages.unsolved));
 }
 
+/**
+ * Waits until the page no longer asks for the check. One asked for as a quest is solved in
+ * its dialog, after which the game takes the quest away but leaves the page's mark until
+ * the next page: so once its quest has been seen, the quest gone means solved.
+ */
 async function botCheckSolved(page: Page, signal: AbortSignal, waitMs: number): Promise<boolean> {
   const deadline = Date.now() + waitMs;
+  let questSeen = false;
   for (;;) {
     if (page.isClosed()) return false;
     const html = await page.content().catch(() => undefined); // Undefined between two pages.
-    if (html !== undefined && readGameData(html) && !botCheckShown(html)) return true;
+    if (html !== undefined && readGameData(html)) {
+      const check = botCheckOf(html);
+      if (check === null) return true;
+      if (check === 'quest') {
+        if (botCheckQuestShown(html)) questSeen = true;
+        else if (questSeen) return true;
+      }
+    }
     if (Date.now() > deadline) return false;
     await sleep(POLL_MS, undefined, { signal });
   }
@@ -225,7 +250,8 @@ export class GamePages {
     await action(this.page);
     await Promise.race([left, refused]);
     const html = await this.#content();
-    if (botCheckShown(html)) throw new BotCheckShown(this.page.url());
+    const check = botCheckOf(html);
+    if (check) throw new BotCheckShown(this.page.url(), check);
     return { html, data: this.#gameData(html) };
   }
 
@@ -233,7 +259,8 @@ export class GamePages {
     await sleep(this.options.pauseMs, undefined, { signal: this.options.signal });
     await this.page.goto(url.href, { waitUntil: 'domcontentloaded' });
     const html = await this.#content();
-    if (botCheckShown(html)) throw new BotCheckShown(this.page.url());
+    const check = botCheckOf(html);
+    if (check) throw new BotCheckShown(this.page.url(), check);
     return html;
   }
 

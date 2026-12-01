@@ -112,23 +112,51 @@ export function parseChurchInfluence(html: string): number[] {
   );
 }
 
-// The game's bot check ("Ochrona botowa"): on a full page the server renders #bot_check; the
-// game's script adds the others (a row over the page, a dialog, or a quest while pending).
-// When the game forces it before anything else, as on 2026-11-30, it marks the page's body
-// (data-bot-protect="forced") and loads hCaptcha for it; its script draws the box only
-// later, so the page as first read has none of the rest.
-const BOT_CHECK_ELEMENTS =
-  '#bot_check, #botprotection_quest, #popup_box_bot_protection, .bot-protection-row, .bot-protection-blur, body[data-bot-protect]';
-const BOT_CHECK_SCRIPT = /BotProtect\.show\(|"bot_protect"\s*:\s*"[a-z]|onload=botProtectLoaded/;
+// The game's bot check ("Ochrona botowa"), as the game's own script (BotProtect, in its
+// game.js) shows it: from the page body's data-bot-protect, once the page has loaded.
+// - "pending" adds a quest to the quest list on the left ("Ochrona botowa", marked "Nowe"),
+//   whose dialog has the check; the game itself goes on meanwhile. Solved, the game takes
+//   the quest away without reloading the page, whose body keeps its mark until the next.
+// - Any other value ("forced", "throttled") blocks the game until it is solved: a box over
+//   the page, with the rest blurred (.bot-protection-row, .bot-protection-blur).
+// The script draws those after the page loads, so the page as first read may have only the
+// body's mark. hCaptcha loads either way, so it tells nothing more. A full page rendered by
+// the server has #bot_check, and the dialog is #popup_box_bot_protection.
+const BLOCKING_ELEMENTS =
+  '#bot_check, #popup_box_bot_protection, .bot-protection-row, .bot-protection-blur';
+const QUEST = '#botprotection_quest';
+const BLOCKING_SCRIPT =
+  /BotProtect\.show\(\s*["'](?!pending)|"bot_protect"\s*:\s*"(?!pending)[a-z]/;
+const QUEST_SCRIPT = /BotProtect\.show\(\s*["']pending|"bot_protect"\s*:\s*"pending/;
 
-/** Whether the game is asking the player to prove they aren't a bot. */
-export function botCheckShown(html: string): boolean {
-  if (BOT_CHECK_SCRIPT.test(html)) return true;
+/** How the game asks for its bot check: blocking the game, or as a quest. */
+export type BotCheck = 'blocking' | 'quest';
+
+/** How the page asks for the game's bot check, if it does. */
+export function botCheckOf(html: string): BotCheck | null {
   const root = parse(html);
-  return (
-    root.querySelector(BOT_CHECK_ELEMENTS) !== null ||
+  const state = root.querySelector('body')?.getAttribute('data-bot-protect') || null;
+  if (
+    BLOCKING_SCRIPT.test(html) ||
+    (state !== null && state !== 'pending') ||
+    root.querySelector(BLOCKING_ELEMENTS) !== null ||
     root.querySelectorAll('h2').some((heading) => /ochrona botowa/i.test(heading.text))
-  );
+  ) {
+    return 'blocking';
+  }
+  return state === 'pending' || QUEST_SCRIPT.test(html) || root.querySelector(QUEST) !== null
+    ? 'quest'
+    : null;
+}
+
+/** Whether the game asks the player to prove they aren't a bot, either way. */
+export function botCheckShown(html: string): boolean {
+  return botCheckOf(html) !== null;
+}
+
+/** Whether the page's quest list has the check's quest, as the game's script adds it. */
+export function botCheckQuestShown(html: string): boolean {
+  return parse(html).querySelector(QUEST) !== null;
 }
 
 /** One troop movement as the rally point lists it. */

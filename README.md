@@ -183,11 +183,15 @@ scripts/        packaging and the packaged-app smoke test
   world's public settings (`interface.php`: speeds, and each unit's speed and carry) are
   fetched once. Druid pauses briefly before each page.
 - **The game's bot check** ("Ochrona botowa"): every page is checked for it before it is
-  read. When the game forces it before anything else, it marks the page's body
-  (`data-bot-protect="forced"`) and loads hCaptcha, and its script draws the box only
-  later, so the marks are what Druid looks for. When it appears, Druid stops, brings its
-  tab to the front and waits, however long it takes, for the player to solve it there.
-  Druid never solves it. To call the player:
+  read, as the game's own script (`BotProtect` in its `game.js`) shows it, from the
+  page body's `data-bot-protect`. "pending" asks for it as a quest: "Ochrona botowa",
+  marked "Nowe", in the quest list on the left, whose dialog has the check. Any other value
+  ("forced", "throttled") blocks the game behind a box over the page. The script draws
+  either only after the page loads, so the body's mark is what Druid looks for. Either way
+  Druid stops, brings its tab to the front and waits, however long it takes, for the player
+  to solve it there; for a quest the log says where it is. A quest solved in its dialog
+  goes away without the page reloading, which Druid takes as solved. Druid never solves a
+  check. To call the player:
   - the window's taskbar button flashes until they open it (`FlashWindowEx`, through
     PowerShell);
   - the activity log says what to do;

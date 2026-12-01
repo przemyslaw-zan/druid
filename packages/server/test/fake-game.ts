@@ -66,10 +66,12 @@ export interface FakeGame {
   commands: FakeCommand[];
   reports: FakeReport[];
   /**
-   * Shows the game's bot check on every game page while true, as the real game forces it:
-   * the body marked, hCaptcha loading, and none of the page's own content.
+   * Shows the game's bot check on every game page while set, as the real game does: true
+   * blocks the game ("forced": the body marked, hCaptcha loading, none of the page's own
+   * content); "pending" asks for it as a quest (the body marked, hCaptcha loading, the page
+   * as usual, and the quest in the quest list, as the game's script adds it).
    */
-  botCheck?: boolean;
+  botCheck?: boolean | 'pending';
   /** A first church in the village, and the villages under its influence. */
   church?: { villages: number[] };
   /** The world's villages an attack can go to; FAKE_TARGETS when left out. */
@@ -236,14 +238,25 @@ function fullPage(
             )
           : ''
       }
-      <body ${game.botCheck ? raw('data-bot-protect="forced"') : ''}>
+      <body
+        ${game.botCheck ? raw(`data-bot-protect="${game.botCheck === 'pending' ? 'pending' : 'forced'}"`) : ''}
+      >
         <script>
           TribalWars.updateGameData(${raw(JSON.stringify(data).replaceAll('<', '\\u003c'))});
         </script>
+        ${
+          game.botCheck === 'pending'
+            ? html`<div class="questlog">
+                <div class="quest" id="botprotection_quest" title="Ochrona botowa">
+                  <div class="quest_new">Nowe</div>
+                </div>
+              </div>`
+            : ''
+        }
         <table id="contentContainer">
           <tbody>
             <tr>
-              <td id="content_value">${game.botCheck ? '' : content}</td>
+              <td id="content_value">${game.botCheck === true ? '' : content}</td>
             </tr>
           </tbody>
         </table>

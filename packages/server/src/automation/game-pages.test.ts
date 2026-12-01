@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  botCheckOf,
+  botCheckQuestShown,
   botCheckShown,
   parseChurchInfluence,
   parseCommand,
@@ -132,31 +134,43 @@ describe('botCheckShown', () => {
     expect(botCheckShown('<div id="bot_check"><div class="captcha"></div></div>')).toBe(true);
   });
 
-  it('sees what the game’s script adds: a row over the page, a dialog, a pending quest', () => {
+  it('sees what the game’s script adds when it blocks: a row over the page, the dialog', () => {
     expect(botCheckShown('<table><tr><td class="bot-protection-row"></td></tr></table>')).toBe(
       true,
     );
     expect(botCheckShown('<div id="popup_box_bot_protection"></div>')).toBe(true);
-    expect(botCheckShown('<div class="quest" id="botprotection_quest"></div>')).toBe(true);
     expect(botCheckShown('<h2>Ochrona botowa</h2>')).toBe(true);
   });
 
-  it('sees the game asking for it in its data or scripts', () => {
-    expect(botCheckShown('<script>var x = {"bot_protect":"forced"};</script>')).toBe(true);
-    expect(botCheckShown('<script>BotProtect.show("pending");</script>')).toBe(true);
+  it('tells the game blocking from asking as a quest, in its data or scripts', () => {
+    expect(botCheckOf('<script>var x = {"bot_protect":"forced"};</script>')).toBe('blocking');
+    expect(botCheckOf('<script>BotProtect.show("forced");</script>')).toBe('blocking');
+    expect(botCheckOf('<script>BotProtect.show("pending");</script>')).toBe('quest');
   });
 
-  it('sees the check the game forces before drawing it: the body says so, hCaptcha loads', () => {
-    // As the rally point was on 2026-11-30: no box yet, its script draws it later.
-    const forced = `<html><head>
-      <script src="https://hcaptcha.com/1/api.js?onload=botProtectLoaded&amp;render=explicit&amp;custom=true"></script>
-      </head><body id="ds_body" class="desktop" data-bot-protect="forced">
-      <td id="content_value"></td></body></html>`;
-    expect(botCheckShown(forced)).toBe(true);
-    expect(
-      botCheckShown(forced.replace(/<script src="https:\/\/hcaptcha[^>]*><\/script>/, '')),
-    ).toBe(true);
-    expect(botCheckShown(forced.replace(' data-bot-protect="forced"', ''))).toBe(true);
+  // As the game showed them on 2026-11-30: the body's mark, hCaptcha loading either way,
+  // and the box, or the quest, drawn by its script later.
+  const markedPage = (state: string) => `<html><head>
+    <script src="https://hcaptcha.com/1/api.js?onload=botProtectLoaded&amp;render=explicit&amp;custom=true"></script>
+    </head><body id="ds_body" class="desktop" data-bot-protect="${state}">
+    <td id="content_value"><h2>Potwierdzenie ataku na Wioska barbarzyńska</h2></td></body></html>`;
+
+  it('sees the check that blocks the game from the body’s mark alone', () => {
+    expect(botCheckOf(markedPage('forced'))).toBe('blocking');
+    expect(botCheckOf(markedPage('throttled'))).toBe('blocking');
+    expect(botCheckShown(markedPage('forced'))).toBe(true);
+  });
+
+  it('sees the check the game asks for as a quest, while the page itself is as usual', () => {
+    // The attack's confirmation page, with the check pending, and then its quest added.
+    expect(botCheckOf(markedPage('pending'))).toBe('quest');
+    expect(botCheckShown(markedPage('pending'))).toBe(true);
+    expect(botCheckQuestShown(markedPage('pending'))).toBe(false);
+    const quest = '<div class="questlog"><div class="quest" id="botprotection_quest"></div></div>';
+    expect(botCheckOf(quest)).toBe('quest');
+    expect(botCheckQuestShown(quest)).toBe(true);
+    // hCaptcha loading tells nothing by itself.
+    expect(botCheckOf(markedPage('pending').replace(' data-bot-protect="pending"', ''))).toBeNull();
   });
 });
 

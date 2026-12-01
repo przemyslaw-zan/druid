@@ -556,6 +556,36 @@ describe('farming', () => {
     expect(status).toMatchObject({ mode: 'live', error: null });
   });
 
+  it('waits for a check the game asks for as a quest, says where it is, and notices it solved', async () => {
+    const account = player(
+      fakeGame({
+        home: { spear: 28, sword: 25, spy: 4 },
+        reports: [scouted(400, new Date())],
+        botCheck: 'pending',
+      }),
+    );
+    harness = await ready(account);
+    const opened = harness.nextBrowser();
+
+    await harness.request(
+      '/api/game/pl236/farming',
+      sendJson('PUT', { username: 'Gracz_1', mode: 'live' }),
+    );
+    const window = await opened;
+    await expect
+      .poll(() => harness!.app.controller.status.currentStep?.key, { timeout: 30_000 })
+      .toBe('steps.waitForBotCheck');
+    expect(account.game.sent ?? []).toEqual([]);
+    const runId = harness.app.controller.status.runId!;
+    expect(logKeys(await eventsOf(harness, runId))).toContain('logs.botCheckQuest');
+    // Solved in the quest's dialog: the game takes the quest away, and reloads nothing.
+    account.game.botCheck = false;
+    // (As text: these tests have no browser types.)
+    await window.pages()[0]!.evaluate("document.getElementById('botprotection_quest')?.remove()");
+
+    await expect.poll(() => account.game.sent?.length ?? 0, { timeout: 60_000 }).toBe(1);
+  });
+
   it('turns itself off when the player closes the window instead of solving the check', async () => {
     const account = player(fakeGame({ botCheck: true }));
     harness = await ready(account);
