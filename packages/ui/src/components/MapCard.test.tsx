@@ -1,23 +1,8 @@
-import type { MapStatus } from '@druid/shared';
+import type { MapStatus, World } from '@druid/shared';
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { mockApi, renderWithProviders } from '../test/render';
+import { mockApi, renderWithProviders, SHOWN } from '../test/render';
 import { MapCard } from './MapCard';
-
-const ACCOUNTS = {
-  'GET /api/accounts': {
-    body: {
-      accounts: [
-        {
-          username: 'Gracz_1',
-          addedAt: '2026-11-26T10:00:00.000Z',
-          worlds: [{ id: 'pl236', name: 'Świat 236' }],
-          profile: '0b7c5a1e-2f4d-4c1a-9e3b-6d8f0a2b4c6e',
-        },
-      ],
-    },
-  },
-};
 
 const MIRRORED: MapStatus = {
   world: 'pl236',
@@ -30,15 +15,14 @@ const MIRRORED: MapStatus = {
   nextCheckAt: '2026-11-27T00:30:00.000Z',
 };
 
-function showMap(worlds: MapStatus[]) {
+function showMap(worlds: MapStatus[], world: World | null = SHOWN.world) {
   mockApi({
-    ...ACCOUNTS,
     'GET /api/map': { body: { worlds } },
     // The map view below the status: nobody's villages are known yet.
     'GET /api/map/pl236/accounts': { body: { accounts: [] } },
     'GET /api/map/pl236/villages': { body: { villages: [], players: [], allies: [] } },
   });
-  renderWithProviders(<MapCard selected={null} onOpenVillage={() => undefined} />);
+  renderWithProviders(<MapCard world={world} selected={null} onOpenVillage={() => undefined} />);
 }
 
 describe('MapCard', () => {
@@ -64,9 +48,16 @@ describe('MapCard', () => {
   });
 
   it('says the map comes with the first account', async () => {
-    showMap([]);
+    showMap([], null);
 
     expect(await screen.findByText('Mapa pojawi się po dodaniu konta.')).toBeInTheDocument();
+  });
+
+  it('waits for the first download of a world just added', async () => {
+    showMap([]);
+
+    expect(await screen.findByRole('heading', { name: 'Świat 236' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Pobieranie mapy…');
   });
 
   it('shows that the first download is under way', async () => {

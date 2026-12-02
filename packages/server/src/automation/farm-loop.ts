@@ -1,6 +1,7 @@
 // The farming loop: for each account the user turned it on for, one cycle after another,
 // each at the moment the last one said (see farm-cycle.ts). Cycles are runs like any other,
-// so they wait for the user's own tasks, and Stop ends farming too.
+// so they wait for the user's own tasks, and Stop ends farming too. Every loop is off when
+// Druid starts (the user's choice, 2026-12-01): farming begins only when the user says so.
 import {
   accountKey,
   message,
@@ -16,7 +17,7 @@ import { nextCycleMessage, type CycleHooks, type CycleResult } from './farm-cycl
 import type { GameToRead } from './read-game';
 
 export const FARM_DELAYS = {
-  /** After Druid starts, before the first cycle of a loop that was on. */
+  /** After a restart in development, before the first cycle of a loop that was on. */
   resume: 30_000,
   /** After the user turns the loop on. */
   start: 1_000,
@@ -73,19 +74,27 @@ export class FarmLoop {
     this.#now = options.now ?? (() => new Date());
   }
 
-  /** Picks up the loops that were on when Druid last stopped. */
-  async start(): Promise<void> {
+  /**
+   * Turns off the loops that were on when Druid last stopped: each launch starts with
+   * farming off. Only a restart in development, after a change to the code, picks them up
+   * again (`resume`), so working on Druid doesn't stop the user's farming.
+   */
+  async start({ resume = false }: { resume?: boolean } = {}): Promise<void> {
     const accounts = await this.options.accounts.list().catch(() => []);
     for (const account of accounts) {
       for (const world of account.worlds) {
-        const { mode, paused } = this.options.games.store(world.id).farmLoop(account.username);
-        if (mode !== 'off' && !paused) {
+        const store = this.options.games.store(world.id);
+        const saved = store.farmLoop(account.username);
+        if (saved.mode === 'off') continue;
+        if (resume) {
           this.#schedule(
             world.id,
             account.username,
             this.#delays.resume,
             message('farm.nextReason.resume'),
           );
+        } else {
+          store.saveFarmLoop(account.username, { ...saved, mode: 'off' });
         }
       }
     }
@@ -112,10 +121,8 @@ export class FarmLoop {
     let state: FarmStatus['state'] = 'waiting';
     if (loop?.running) state = 'running';
     else if (saved.mode === 'off') state = 'off';
-    else if (saved.paused) state = 'paused';
     return {
       mode: saved.mode,
-      paused: saved.paused,
       state,
       nextAt: state === 'waiting' ? (loop?.nextAt?.toISOString() ?? null) : null,
       nextReason: state === 'waiting' ? (loop?.nextReason ?? null) : null,
@@ -125,37 +132,20 @@ export class FarmLoop {
   }
 
   /**
-   * Turns the loop on (dry or live) or off, which also ends a pause. A cycle in progress
-   * follows the new mode from its next attack on.
+   * Turns the loop on (dry or live) or off. A cycle in progress isn't cut short: it follows
+   * the new mode from its next attack on, and turned off, it stops there. The player may
+   * then look at the game in Druid's tab.
    */
   setMode(world: string, username: string, mode: FarmMode): FarmStatus {
     const store = this.options.games.store(world);
     const before = store.farmLoop(username);
-    store.saveFarmLoop(username, { ...before, mode, paused: false, error: null });
+    store.saveFarmLoop(username, { ...before, mode, error: null });
     if (mode !== 'live') this.#stopped(world, username, before);
     const loop = this.#loop(world, username);
     loop.failures = 0;
     if (mode === 'off') this.#unschedule(loop);
     else if (!loop.running) {
       this.#schedule(world, username, this.#delays.start, message('farm.nextReason.start'));
-    }
-    return this.status(world, username);
-  }
-
-  /**
-   * Pauses the loop, e.g. while the player looks at the game in Druid's window, or resumes
-   * it. A cycle in progress isn't cut short: it stops after its current attack.
-   */
-  setPaused(world: string, username: string, paused: boolean): FarmStatus {
-    const store = this.options.games.store(world);
-    const saved = store.farmLoop(username);
-    store.saveFarmLoop(username, { ...saved, paused });
-    if (paused) this.#stopped(world, username, saved);
-    const loop = this.#loop(world, username);
-    if (paused) this.#unschedule(loop);
-    else if (saved.mode !== 'off' && !loop.running) {
-      // The player may have changed the game meanwhile: the next cycle reads it first anyway.
-      this.#schedule(world, username, this.#delays.start, message('farm.nextReason.resumed'));
     }
     return this.status(world, username);
   }
@@ -168,11 +158,11 @@ export class FarmLoop {
   }
 
   /**
-   * Marks the moment a loop that was sending stopped (paused, turned off, Druid closing), so
-   * the stats don't count the time after it as the loop's.
+   * Marks the moment a loop that was sending stopped (turned off, by the user or by itself,
+   * or Druid closing), so the stats don't count the time after it as the loop's.
    */
   #stopped(world: string, username: string, before: FarmLoopState): void {
-    if (before.mode !== 'live' || before.paused) return;
+    if (before.mode !== 'live') return;
     this.options.games.store(world).saveFarmSample(username, stoppedSample(this.#now()));
   }
 
@@ -201,7 +191,7 @@ export class FarmLoop {
     loop.timer = undefined;
     const store = this.options.games.store(world);
     const current = store.farmLoop(username);
-    if (this.#closed || current.mode === 'off' || current.paused) return;
+    if (this.#closed || current.mode === 'off') return;
     const account = (await this.options.accounts.list().catch(() => [])).find(
       (saved) => accountKey(saved.username) === accountKey(username),
     );
@@ -222,8 +212,7 @@ export class FarmLoop {
       { username: account.username, world, worldName: played.name },
       {
         mode: () => store.farmLoop(username).mode,
-        // Closing Druid stops a cycle like a pause: no new attacks.
-        paused: () => this.#closed || store.farmLoop(username).paused,
+        closing: () => this.#closed,
         done: (finished) => {
           result = finished;
         },
@@ -259,8 +248,8 @@ export class FarmLoop {
       return;
     }
 
-    // A paused loop starts nothing until it is resumed.
-    const goesOn = saved.mode !== 'off' && !saved.paused;
+    // Turned off meanwhile, it starts nothing until it is turned on again.
+    const goesOn = saved.mode !== 'off';
     if (lastRun.outcome === 'completed' && result) {
       loop.failures = 0;
       store.saveFarmLoop(username, { ...saved, error: null, lastCycle });
@@ -274,7 +263,6 @@ export class FarmLoop {
       // The user pressed Stop: that stops farming too, until they turn it on again.
       store.saveFarmLoop(username, {
         mode: 'off',
-        paused: false,
         error: message('farm.stoppedByUser'),
         lastCycle,
       });
@@ -298,7 +286,7 @@ export class FarmLoop {
     }
     loop.failures++;
     if (NEEDS_THE_USER.has(error.key) || loop.failures >= MAX_FAILURES) {
-      store.saveFarmLoop(username, { mode: 'off', paused: false, error, lastCycle });
+      store.saveFarmLoop(username, { mode: 'off', error, lastCycle });
       this.#stopped(world, username, saved);
       loop.nextAt = null;
       return;

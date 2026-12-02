@@ -68,10 +68,13 @@ export interface FarmCycleOptions extends ReadGameOptions {
 }
 
 export interface CycleHooks {
-  /** The loop's mode now: the user may change it while a cycle runs. */
+  /**
+   * The loop's mode now: the user may change it while a cycle runs. Turned off, the cycle
+   * stops before its next attack.
+   */
   mode(): FarmMode;
-  /** Whether the user has paused the loop: the cycle stops before its next attack. */
-  paused(): boolean;
+  /** Whether Druid is closing: the cycle stops before its next attack. */
+  closing(): boolean;
   /** The cycle's result, when it ends without an error. */
   done(result: CycleResult): void;
 }
@@ -184,8 +187,9 @@ async function farmCycle(
             hooks,
             log,
           });
-          // Paused, the player is about to look at the game in Druid's tab: it stays put.
-          if (!hooks.paused()) {
+          // Turned off, the player may be about to look at the game in Druid's tab: it
+          // stays put. Closing, Druid closes the window anyway.
+          if (hooks.mode() !== 'off' && !hooks.closing()) {
             await restDruidTab(ctx, game, { appUrl: options.appUrl?.(), nextAt: result.next.at });
           }
           return result;
@@ -214,7 +218,8 @@ async function farmCycle(
 
 /**
  * Relic hunting: how many relics the player found today, from the treasury. It is looked
- * at until the day's limit is reached, and then not again until midnight.
+ * at until the day's limit is reached, and then not again until midnight. The player's
+ * relics are kept as well, to count the tries each took (see relicDay).
  */
 async function countRelics(
   ctx: JobContext,
@@ -227,10 +232,17 @@ async function countRelics(
   if (!ctx.settings.farming.relicHunting || !store.worldConfig()?.relics) return;
   const day = polishDay(now().getTime());
   if ((store.relicsFound(username, day) ?? 0) >= RELICS_PER_DAY) return;
-  const found = await ctx.step(message('steps.readRelics'), async () => {
+  const relics = await ctx.step(message('steps.readRelics'), async () => {
     const { html } = await game.open({ screen: 'relic_system' });
-    return relicsFoundOn(parseRelics(html), playerId, day);
+    return parseRelics(html);
   });
+  store.saveRelicFinds(
+    username,
+    relics
+      .filter((relic) => !relic.waiting && relic.discoveredBy === playerId)
+      .map(({ id, name, acquiredAt }) => ({ id, name, acquiredAt })),
+  );
+  const found = relicsFoundOn(relics, playerId, day);
   store.saveRelicsFound(username, day, found, now());
   ctx.log('info', message('logs.relicsFound', { found, limit: RELICS_PER_DAY }));
 }
@@ -292,8 +304,8 @@ async function planAndSend(ctx: JobContext, parts: CycleParts): Promise<CycleRes
       ctx.log('info', message('logs.farmTurnedOff'));
       break;
     }
-    if (hooks.paused()) {
-      ctx.log('info', message('logs.farmPaused'));
+    if (hooks.closing()) {
+      ctx.log('info', message('logs.farmClosing'));
       break;
     }
     const live = current === 'live';
@@ -387,7 +399,7 @@ async function planAndSend(ctx: JobContext, parts: CycleParts): Promise<CycleRes
   const at = now();
   const after = farmSituation({ store, map, username: target.username, settings, now: at });
   // While the loop sends, what it could use now, for how much of the time it farms.
-  if (after && hooks.mode() === 'live' && !hooks.paused()) {
+  if (after && hooks.mode() === 'live' && !hooks.closing()) {
     store.saveFarmSample(target.username, {
       at: at.getTime(),
       allotted: addedUnits(after.inputs.home, after.farmingOut),
@@ -427,7 +439,7 @@ function whenNext(
     now: at.getTime(),
     homecomings: [...homecomingsOf(after.commands), ...tried],
     attackAt: (moment) =>
-      // Frontier duty goes out with the next cycle anyway: it doesn't wake the loop.
+      // Scouts go out with the next cycle anyway: they don't wake the loop.
       farmPlan({ ...after.inputs, home: left, villages, now: new Date(moment) }).attacks.find(
         (attack) => attack.kind !== 'scout',
       )?.village,
@@ -586,7 +598,7 @@ async function attemptAttack(
   };
 }
 
-/** The step an attack is shown as: sent or tried, a raid or a scout on frontier duty. */
+/** The step an attack is shown as: sent or tried, a raid or a lone scout. */
 function stepKey(live: boolean, scouting: boolean): TranslationKey {
   if (scouting) return live ? 'steps.sendScout' : 'steps.tryScout';
   return live ? 'steps.sendAttack' : 'steps.tryAttack';
@@ -682,7 +694,7 @@ interface CycleLog {
     ranking: FarmPlan['ranking'];
     excluded: FarmPlan['excluded'];
     dry: number;
-    frontier: FarmPlan['frontier'];
+    scouting: FarmPlan['scouting'];
     relics: FarmPlan['relics'];
   } | null;
   /** How each attack went, in the order they were tried. */
@@ -721,10 +733,8 @@ interface LoggedSituation {
 
 interface LoggedModel {
   halfLife: { hours: number; comparisons: number };
+  /** What a first attack on a village typically brings back: where stale news tends to. */
   firstVisits: { haul: number; visits: number };
-  /** What an attack on a village with no news is expected to bring back (the average). */
-  /** The highest wall scouts have seen in a barbarian village, assumed in those none has seen. */
-  barbarianWall: number;
   typicalBuildings: object;
   worldSpeed: number;
   /** Every report that showed exactly what a village held, against what was predicted. */
@@ -777,7 +787,6 @@ function describeSituation(log: CycleLog, situation: FarmSituation, plan: FarmPl
   log.model = {
     halfLife: inputs.model.halfLife,
     firstVisits: inputs.model.firstVisits,
-    barbarianWall: inputs.model.barbarianWall,
     typicalBuildings: inputs.model.context.typicalBuildings,
     worldSpeed: inputs.model.context.worldSpeed,
     comparisons: inputs.model.comparisons,
@@ -800,7 +809,7 @@ function describeSituation(log: CycleLog, situation: FarmSituation, plan: FarmPl
     ranking: plan.ranking,
     excluded: plan.excluded,
     dry: plan.dry,
-    frontier: plan.frontier,
+    scouting: plan.scouting,
     relics: plan.relics,
   };
 }

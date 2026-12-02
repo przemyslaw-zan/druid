@@ -7,6 +7,7 @@ import {
   FarmStatsSchema,
   GamePlanSchema,
   message,
+  SelectionResponseSchema,
   VillageReportsSchema,
 } from '@druid/shared';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -19,6 +20,7 @@ import { MapMirror } from '../map/map-mirror';
 import { AccountStore } from '../storage/account-store';
 import { dataPaths, runPaths } from '../storage/paths';
 import { RunStore } from '../storage/run-store';
+import { SelectionStore } from '../storage/selection-store';
 import { SettingsStore } from '../storage/settings-store';
 import { GameIcons } from '../storage/game-icons';
 import { createApi } from './routes';
@@ -70,6 +72,7 @@ function setup({
     mirror,
     games,
     farm,
+    selection: new SelectionStore(paths.selectionFile),
     icons: new GameIcons(paths.iconsDir),
     addAccount: () => ({ title: message('runs.addAccount'), job }),
     readGame: (target) => {
@@ -535,7 +538,7 @@ describe('API', () => {
       return context;
     }
 
-    it('plans raids from the units at home, on villages known and never seen', async () => {
+    it('scouts the villages never seen, and raids the ones a scout has seen as they are', async () => {
       const { app } = await farming();
 
       const plan = GamePlanSchema.parse(await (await app.request('/api/game/pl236/plan')).json());
@@ -543,17 +546,17 @@ describe('API', () => {
       expect(plan.whitelist).toEqual([]);
       const [account] = plan.accounts;
       expect(account?.username).toBe('Gracz_1');
-      // No report mentions 4168: it is worth what a first attack usually brings.
+      // No report mentions 4168: a scout goes first, and no raid until it has reported. A
+      // scout saw 4762 as it is now, so the raid goes, with no scout along.
       const attacks = account?.plan?.attacks ?? [];
       expect(
-        attacks.map((attack) => [attack.village.id, attack.firstVisit, attack.expected]),
+        attacks.map((attack) => [attack.kind ?? 'raid', attack.village.id, attack.expected]),
       ).toEqual([
-        [4168, true, 325],
-        [4762, false, 272],
+        ['scout', 4168, 0],
+        ['raid', 4762, 272],
       ]);
-      expect(attacks.every((attack) => attack.kind === undefined && attack.units.spy === 1)).toBe(
-        true,
-      );
+      expect(attacks[0]?.units).toEqual({ spy: 1 });
+      expect(attacks[1]?.units.spy).toBeUndefined();
       // Players' villages are only farmed when the user whitelists their player.
       expect(attacks.some((attack) => attack.village.id === 900)).toBe(false);
     });
@@ -589,15 +592,14 @@ describe('API', () => {
       );
 
       expect(await added.json()).toEqual({ whitelist: [{ id: 8, name: 'Gracz_2', points: 900 }] });
-      // Its village has never been seen: a first raid goes, strong enough for the wall 1 a
-      // player's village is assumed to have, with a scout.
+      // Its village has never been seen: a scout goes first.
       const plan = GamePlanSchema.parse(await (await app.request('/api/game/pl236/plan')).json());
       expect(plan.accounts[0]?.plan?.attacks).toContainEqual(
         expect.objectContaining({
+          kind: 'scout',
           village: expect.objectContaining({ id: 900 }) as unknown,
           firstVisit: true,
-          wall: 1,
-          units: { light: 5, spy: 1 },
+          units: { spy: 1 },
         }),
       );
       const removed = await app.request('/api/game/pl236/whitelist/8', { method: 'DELETE' });
@@ -691,7 +693,6 @@ describe('API', () => {
           username: 'Gracz_1',
           status: {
             mode: 'off',
-            paused: false,
             state: 'off',
             nextAt: null,
             nextReason: null,
@@ -759,24 +760,24 @@ describe('API', () => {
       expect((await app.request('/api/game/pl236/farming', nothing)).status).toBe(400);
     });
 
-    it('pauses an account’s farming loop and resumes it, keeping its mode', async () => {
+    it('remembers the account and world the UI shows, for the next launch', async () => {
       const { app } = await farming();
-      const change = (body: object) =>
-        app.request('/api/game/pl236/farming', sendJson('PUT', { username: 'Gracz_1', ...body }));
-      await change({ mode: 'live' });
+      const saved = async () =>
+        SelectionResponseSchema.parse(await (await app.request('/api/selection')).json());
+      const choose = (selection: object) =>
+        app.request('/api/selection', sendJson('PUT', selection));
+      expect(await saved()).toEqual({ selection: null });
 
-      const paused = FarmingSchema.parse(await (await change({ paused: true })).json());
-      expect(paused.accounts[0]?.status).toMatchObject({
-        mode: 'live',
-        paused: true,
-        state: 'paused',
-      });
-      const resumed = FarmingSchema.parse(await (await change({ paused: false })).json());
-      expect(resumed.accounts[0]?.status).toMatchObject({
-        mode: 'live',
-        paused: false,
-        state: 'waiting',
-      });
+      const chosen = await choose({ username: 'gracz_1', world: 'pl236' });
+
+      const selection = { username: 'Gracz_1', world: 'pl236' };
+      expect(await chosen.json()).toEqual({ selection });
+      expect(await saved()).toEqual({ selection });
+      // Only an account, in a world it plays.
+      expect((await choose({ username: 'Gracz_1', world: 'pl999' })).status).toBe(404);
+      expect((await choose({ username: 'Nikt', world: 'pl236' })).status).toBe(404);
+      expect((await choose({ username: 'Gracz_1', world: '../pl236' })).status).toBe(400);
+      expect(await saved()).toEqual({ selection });
     });
 
     it('serves how each account’s farming went, day by day', async () => {
@@ -839,6 +840,19 @@ describe('API', () => {
         allotted,
         out: {},
       });
+      // Read at noon, the village had 300 people: 15 for a chance at a relic, which both
+      // attacks (22) had. Druid's found one.
+      store.saveVillage(7, {
+        village: WARSCHAU,
+        home: {},
+        faith: true,
+        population: 300,
+        points: null,
+        readAt: '2026-11-27T12:00:00.000Z',
+      });
+      store.saveRelicFinds('Gracz_1', [
+        { id: 5, name: 'Tandetny topór', acquiredAt: '2026-11-27T14:10:00.000Z' },
+      ]);
 
       const response = await app.request('/api/game/pl236/stats');
 
@@ -861,6 +875,7 @@ describe('API', () => {
                 farmingHours: 133.33,
               },
             ],
+            relics: [{ name: 'Tandetny topór', at: '2026-11-27T14:10:00.000Z', tries: 2 }],
           },
         ],
       });

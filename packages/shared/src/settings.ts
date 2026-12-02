@@ -1,35 +1,24 @@
 import { z } from 'zod';
 import { DEFAULT_LANGUAGE, LANGUAGES, translationKey } from './i18n';
 
-// Frontier duty (the user's design, 2026-11-29): scouts go alone to farmable villages Druid
-// has had no news of for a while or ever, around (and among) the villages it farms
-// regularly, so it learns where farming further out would pay. Raids only go where there
-// is news; the scouts left over go with them, to the villages seen longest ago first.
-// An older "standardParties" setting, for raids on villages nothing was known about, is
-// dropped on load.
+// Scouting (the user's design, 2026-12-02): scouts never ride with raids; each goes alone,
+// to keep the targets' buildings up to date. A village's points come from its buildings
+// alone, so a target whose points changed since a scout last saw them (a building added,
+// or knocked down) gets a scout, as does one no scout has seen: within the reach of the
+// villages farmed regularly and the width beyond, nearest first. Until it has reported, no
+// raid goes there: any change could be a wall. Raids follow the scouts, never the other
+// way round. Older "frontierWidth", "frontierScouts", "rescoutHours" and "standardParties"
+// settings are dropped on load.
 export const FarmingSettingsSchema = z.object({
   /**
-   * How far beyond the villages farmed regularly frontier duty reaches, in squares. With 3,
-   * where those reach 6 squares, the frontier is 36 villages and a scout is back in under
-   * 2 hours 45 minutes.
+   * How far beyond the villages farmed regularly (raided at least twice in a day) scouts
+   * keep the buildings up to date, in squares.
    */
-  frontierWidth: z
+  scoutingWidth: z
     .number()
     .min(0, translationKey('validation.invalid'))
     .max(30, translationKey('validation.invalid'))
-    .default(3),
-  /** How many scouts may be out on frontier duty at once; the rest go with raids. */
-  frontierScouts: z
-    .int()
-    .min(0, translationKey('validation.invalid'))
-    .max(1_000, translationKey('validation.invalid'))
-    .default(4),
-  /** After how many hours without news a village on the frontier is looked at again. */
-  rescoutHours: z
-    .number()
-    .min(1, translationKey('validation.invalid'))
-    .max(24 * 14, translationKey('validation.invalid'))
-    .default(24),
+    .default(1),
   /**
    * Added to the hours an attack is away when villages are ranked, so a very close village
    * doesn't win by distance alone.

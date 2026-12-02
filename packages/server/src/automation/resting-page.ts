@@ -114,7 +114,7 @@ export function restingPage(
       <h1>${escape(t('resting.heading'))}</h1>
       ${next}
       <p>${escape(t('resting.play'))}</p>
-      <p>${escape(t('resting.paused'))}</p>
+      <p>${escape(t('resting.turnOff'))}</p>
       <nav>
         <a href="${attribute(gameUrl)}" target="_blank" rel="noopener">${escape(t('resting.openGame'))}</a>
         ${app}

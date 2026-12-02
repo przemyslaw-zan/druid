@@ -36,10 +36,12 @@ const ACCOUNT = {
 };
 let calls: ApiCall[];
 
-function withAccounts(accounts: unknown[]) {
+function withAccounts(accounts: unknown[], selection: unknown = null) {
   calls = mockApi({
     'GET /api/settings': { body: { language: 'pl' } },
     'GET /api/accounts': { body: { accounts } },
+    'GET /api/selection': { body: { selection } },
+    'PUT /api/selection': (body) => ({ body: { selection: body } }),
     'GET /api/map': { body: { worlds: [] } },
   });
 }
@@ -67,8 +69,9 @@ describe('App', () => {
       'Konta',
       'Ustawienia',
     ]);
-    // With no account yet, there is nothing to farm with.
+    // With no account yet, there is nothing to farm with, nor to choose above the tabs.
     expect(await screen.findByText('Nie dodano jeszcze żadnego konta.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Konto i świat' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Konta' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Konta' })).toContainElement(
       screen.getByRole('region', { name: 'Konta' }),
@@ -97,6 +100,44 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Farmienie' })).toHaveFocus();
     await user.keyboard('{ArrowLeft}');
     expect(screen.getByRole('tab', { name: 'Ustawienia' })).toHaveFocus();
+  });
+
+  it('shows the account and world chosen last above the tabs, and remembers a new choice', async () => {
+    const second = {
+      ...ACCOUNT,
+      username: 'Gracz_2',
+      worlds: [...ACCOUNT.worlds, { id: 'pl240', name: 'Świat 240' }],
+    };
+    withAccounts([ACCOUNT, second], { username: 'Gracz_2', world: 'pl240' });
+    const user = userEvent.setup();
+    renderWithProviders(<App />);
+
+    const bar = await screen.findByRole('region', { name: 'Konto i świat' });
+    const account = within(bar).getByRole('combobox', { name: 'Konto' });
+    expect(account).toHaveValue('Gracz_2');
+    expect(within(bar).getByRole('combobox', { name: 'Świat' })).toHaveValue('pl240');
+    // The tabs show it: the plan is of that world.
+    await waitFor(() => expect(calls.map((call) => call.path)).toContain('/api/game/pl240/plan'));
+
+    await user.selectOptions(account, 'Gracz_1');
+
+    expect(calls).toContainEqual({
+      method: 'PUT',
+      path: '/api/selection',
+      body: { username: 'Gracz_1', world: 'pl236' },
+    });
+    expect(account).toHaveValue('Gracz_1');
+    expect(within(bar).getByRole('combobox', { name: 'Świat' })).toHaveValue('pl236');
+    await waitFor(() => expect(calls.map((call) => call.path)).toContain('/api/game/pl236/plan'));
+  });
+
+  it('starts with the first account and world while none has been chosen', async () => {
+    withAccounts([ACCOUNT]);
+    renderWithProviders(<App />);
+
+    const bar = await screen.findByRole('region', { name: 'Konto i świat' });
+    expect(within(bar).getByRole('combobox', { name: 'Konto' })).toHaveValue('Gracz_1');
+    expect(within(bar).getByRole('switch', { name: 'Farmienie' })).toBeInTheDocument();
   });
 
   it('opens the village the address names, and keeps it while other tabs are open', async () => {

@@ -358,7 +358,12 @@ export function parseReportList(html: string): ReportListPage {
 /** A relic in the account's treasury. */
 export interface TreasuryRelic {
   id: number;
-  /** When the account got it. */
+  /** As the game names it, quality first: "Tandetny topór". */
+  name: string;
+  /**
+   * When the account got it, to the second: for one found in a battle, the battle's time
+   * (its report has the milliseconds too).
+   */
   acquiredAt: string;
   /** Who found it, or made it of three others; null where the page doesn't say. */
   discoveredBy: number | null;
@@ -369,6 +374,7 @@ export interface TreasuryRelic {
 const RELIC_LIST_CALL = 'RelicSystem.Inventory.init(';
 const TreasuryRelicSchema = z.object({
   id: z.coerce.number().int(),
+  name: z.string().catch(''),
   /** Polish time, e.g. "2026-11-30 09:35:33". */
   acquired_at: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
   discovered_by_id: z.coerce.number().int().nullable().optional(),
@@ -396,6 +402,7 @@ export function parseRelics(html: string): TreasuryRelic[] {
     );
     return {
       id: relic.id,
+      name: relic.name,
       acquiredAt: new Date(
         polishInstant(year ?? 1970, month ?? 1, day ?? 1, hour, minute, second),
       ).toISOString(),

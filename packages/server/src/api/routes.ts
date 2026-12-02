@@ -7,6 +7,7 @@ import {
   FarmingRequestSchema,
   message,
   ReadGameRequestSchema,
+  SelectionSchema,
   SettingsSchema,
   toApiIssues,
   UnitLimitsRequestSchema,
@@ -19,6 +20,7 @@ import {
   type Health,
   type MapAccounts,
   type MapOverview,
+  type SelectionResponse,
   type StartRunResponse,
   type UnitLimitsRequest,
   type VillageReports,
@@ -32,13 +34,15 @@ import type { RunController, RunTask } from '../automation/controller';
 import type { FarmLoop } from '../automation/farm-loop';
 import type { GameToRead } from '../automation/read-game';
 import { UserFacingError } from '../errors';
-import { accountFarmDays } from '../game/farm-stats';
+import { accountFarmDays, statsSince } from '../game/farm-stats';
 import { accountPlan, villageForecast, whitelistOf } from '../game/farming';
 import type { GameStores } from '../game/game-store';
+import { relicFindsOf } from '../game/relics';
 import type { MapMirror } from '../map/map-mirror';
 import type { AccountStore } from '../storage/account-store';
 import { isNodeError } from '../storage/fs-utils';
 import { RUN_ID_PATTERN, runPaths, type DataPaths } from '../storage/paths';
+import type { SelectionStore } from '../storage/selection-store';
 import type { SettingsStore } from '../storage/settings-store';
 import type { GameIcons } from '../storage/game-icons';
 import { pumpRunEvents } from './events-stream';
@@ -57,7 +61,9 @@ export interface ApiDeps {
   /** The game's icons, as Druid saved them. */
   icons: Pick<GameIcons, 'read'>;
   /** The farming loops. */
-  farm: Pick<FarmLoop, 'status' | 'setMode' | 'setPaused'>;
+  farm: Pick<FarmLoop, 'status' | 'setMode'>;
+  /** The account and world the UI showed last. */
+  selection: SelectionStore;
   /** Builds the run in which the player logs in to a new account and Druid saves it. */
   addAccount: () => RunTask;
   /** Builds the run that reads the game in a world on an account. */
@@ -135,6 +141,22 @@ export function createApi(deps: ApiDeps): Hono {
     .get('/accounts', async (c) =>
       c.json({ accounts: await deps.accounts.list() } satisfies AccountList),
     )
+
+    // The account and world the UI showed last, to open on them after a restart.
+    .get('/selection', async (c) =>
+      c.json({ selection: await deps.selection.load() } satisfies SelectionResponse),
+    )
+
+    .put('/selection', async (c) => {
+      const body = await readBody(c, SelectionSchema);
+      if (body.response) return body.response;
+      const account = (await deps.accounts.list()).find(
+        (saved) => accountKey(saved.username) === accountKey(body.data.username),
+      );
+      if (!account?.worlds.some((w) => w.id === body.data.world)) return notFound(c);
+      const selection = await deps.selection.save({ ...body.data, username: account.username });
+      return c.json({ selection } satisfies SelectionResponse);
+    })
 
     // Adding an account is a run: a login window opens, and the account is saved once the
     // player has logged in there.
@@ -229,7 +251,7 @@ export function createApi(deps: ApiDeps): Hono {
       return c.json(await farmingOf(world));
     })
 
-    // How well each account's farming loop did, day by day.
+    // How well each account's farming loop did, day by day, and the relics it found.
     .get('/game/:world/stats', async (c) => {
       const world = c.req.param('world');
       if (!(await deps.mirror.has(world))) return notFound(c);
@@ -237,16 +259,18 @@ export function createApi(deps: ApiDeps): Hono {
       const playing = (await deps.accounts.list()).filter((account) =>
         account.worlds.some((w) => w.id === world),
       );
+      const at = now();
       return c.json({
         world,
         accounts: playing.map((account) => ({
           username: account.username,
-          days: accountFarmDays(store, account.username, now()),
+          days: accountFarmDays(store, account.username, at),
+          relics: relicFindsOf(store, account.username, statsSince(at)),
         })),
       } satisfies FarmStats);
     })
 
-    // Turns an account's farming loop on, as a dry run or for real, or off; or pauses it.
+    // Turns an account's farming loop on (for real, or as a dry run) or off.
     .put('/game/:world/farming', async (c) => {
       const world = c.req.param('world');
       if (!(await deps.mirror.has(world))) return notFound(c);
@@ -256,9 +280,7 @@ export function createApi(deps: ApiDeps): Hono {
         (saved) => accountKey(saved.username) === accountKey(body.data.username),
       );
       if (!account?.worlds.some((w) => w.id === world)) return notFound(c);
-      const { mode, paused } = body.data;
-      if (mode !== undefined) deps.farm.setMode(world, account.username, mode);
-      if (paused !== undefined) deps.farm.setPaused(world, account.username, paused);
+      deps.farm.setMode(world, account.username, body.data.mode);
       return c.json(await farmingOf(world));
     })
 

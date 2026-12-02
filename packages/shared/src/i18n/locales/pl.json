@@ -17,6 +17,17 @@
     "accounts": "Konta",
     "settings": "Ustawienia"
   },
+  "selection": {
+    "label": "Konto i świat",
+    "account": "Konto",
+    "world": "Świat",
+    "farming": "Farmienie",
+    "on": "Włączone",
+    "off": "Wyłączone",
+    "hint": "Wszystkie karty pokazują wybrane konto i świat, a przełącznik włącza na nich farmienie: Druid sam wysyła ataki z jednostek do farmienia (limity są w karcie Wojska). Wyłączone, kończy bieżący atak i czeka. Po każdym uruchomieniu Druida farmienie jest wyłączone.",
+    "saveFailed": "Nie udało się zapamiętać wybranego konta i świata.",
+    "switchFailed": "Nie udało się przełączyć farmienia."
+  },
   "connection": {
     "connecting": "Łączenie…",
     "lost": "Brak połączenia",
@@ -28,7 +39,7 @@
     "next": "Następne zadanie o {time}, za {left}.",
     "soon": "Następne zadanie zaraz się zacznie.",
     "play": "Druid wysyła z niej ataki i czyta raporty, a między zadaniami zostawia ją na tej stronie. Graj w innej karcie tego okna. Gdy Druid zacznie następne zadanie, ta karta sama przejdzie do gry.",
-    "paused": "Żeby zajrzeć do gry w tej karcie, najpierw wstrzymaj farmienie w Druidzie.",
+    "turnOff": "Żeby zajrzeć do gry w tej karcie, najpierw wyłącz farmienie w Druidzie.",
     "openGame": "Otwórz Plemiona w nowej karcie",
     "openApp": "Otwórz Druida w nowej karcie"
   },
@@ -78,12 +89,8 @@
     "loading": "Wczytywanie ustawień…",
     "language": "Język",
     "farming": "Farmienie",
-    "frontierWidth": "Szerokość pasa zwiadu, w polach",
-    "frontierWidthHint": "Zwiadowcy oglądają wioski, o których Druid dawno nie miał wieści albo nie miał ich nigdy: do tylu pól dalej, niż sięgają wioski farmione regularnie (atakowane co najmniej dwa razy na dobę).",
-    "frontierScouts": "Zwiadowcy naraz na zwiadzie",
-    "frontierScoutsHint": "Tylu zwiadowców może być naraz na zwiadzie. Pozostali idą z atakami, po jednym, najpierw na wioski, których budynki zwiad widział najdawniej.",
-    "rescoutHours": "Ponowny zwiad po tylu godzinach",
-    "rescoutHoursHint": "Wioskę w zasięgu zwiadu Druid ogląda znów, gdy od ostatnich wieści o niej minęło tyle godzin.",
+    "scoutingWidth": "Zasięg zwiadu poza wioskami farmionymi, w polach",
+    "scoutingWidthHint": "Zwiadowcy chodzą tylko sami i pilnują, żeby Druid znał budynki wiosek takimi, jakie są. Gdy punkty wioski się zmienią (coś zbudowała albo coś jej zburzono), albo gdy żaden zwiad jej nie widział, idzie do niej zwiadowca, najpierw do najbliższych. Do jego raportu Druid tej wioski nie atakuje: zmianą może być mur. Zwiadowcy pilnują wiosek farmionych regularnie (atakowanych co najmniej dwa razy na dobę) i tylu pól dalej.",
     "extraHours": "Dodatkowe godziny do każdego wyjazdu",
     "extraHoursHint": "Wioski porównuje się według łupu na godzinę wyjazdu. Dodatkowy czas sprawia, że bardzo bliska wioska nie wygrywa samą odległością.",
     "minimumHaul": "Najmniejszy łup wart ataku",
@@ -132,7 +139,6 @@
     "counts": "Wioski: {villages} (barbarzyńskie: {barbarian}) · gracze: {players}",
     "lastChanges": "Zmienione wioski w ostatniej aktualizacji: {count}",
     "nextCheck": "Następne sprawdzenie: {time}",
-    "worlds": "Świat",
     "emptyArea": "W tej okolicy nie ma wiosek.",
     "legend": "Legenda",
     "own": "Twoje wioski",
@@ -245,12 +251,9 @@
     "away": "Tam i z powrotem",
     "score": "Łup na godzinę",
     "scoreHint": "Łup na godzinę to spodziewany łup ÷ (czas tam i z powrotem + {hours} h): dodatkowy czas sprawia, że bliska wioska nie wygrywa samą odległością.",
-    "firstVisit": "pierwszy atak",
     "noEstimate": "nie wiadomo, ile ma",
     "player": "wioska gracza",
     "wall": "mur {wall}",
-    "wallAssumed": "mur {wall} (zakładany)",
-    "unscoutedWall": "Tam, gdzie zwiad nie widział budynków, Druid zakłada mur {barbarian} w wioskach barbarzyńskich, najwyższy, jaki zwiad widział w którejś z nich, a mur {players} w wioskach graczy.",
     "faith": "Jej wojska są w zasięgu kościoła i walczą pełną siłą.",
     "noFaith": "Jej wojska są poza zasięgiem kościoła i walczą połową siły, więc ataki muszą być większe.",
     "safety": "Każdy atak jest na tyle silny, by wygrać bez strat nawet przy najgorszym szczęściu (−25%).",
@@ -300,8 +303,9 @@
     "add": "Dodaj",
     "remove": "Usuń",
     "removePlayer": "Usuń gracza {player}",
-    "frontier": "Zasięg zwiadu: {reach} od wioski (wioski farmione regularnie sięgają {farmed}). Pozostałe wioski w zasięgu: {villages}, w tym czekające na zwiad: {due}. Zwiadowcy w drodze: {out}.",
-    "frontierStart": "Zasięg zwiadu: {reach} od wioski (żadna wioska nie jest jeszcze farmiona regularnie). Wioski w zasięgu: {villages}, w tym czekające na zwiad: {due}. Zwiadowcy w drodze: {out}.",
+    "scoutingReach": "Zwiadowcy pilnują budynków wiosek do {reach} od wioski (wioski farmione regularnie sięgają {farmed}). Wioski w zasięgu: {villages}, w tym czekające na zwiad: {due}. Zwiadowcy w drodze: {out}.",
+    "scoutingReachStart": "Zwiadowcy pilnują budynków wiosek do {reach} od wioski (żadna wioska nie jest jeszcze farmiona regularnie, więc od najbliższej). Wioski w zasięgu: {villages}, w tym czekające na zwiad: {due}. Zwiadowcy w drodze: {out}.",
+    "scoutingHeld": "Wioska, której punkty zmieniły się od ostatniego zwiadu albo której żaden zwiad nie widział, czeka na zwiad, a do tego czasu Druid jej nie atakuje.",
     "scouting": "Zwiad",
     "neverSeen": "nigdy niewidziana",
     "noLoot": "—",
@@ -310,7 +314,19 @@
     "relicsOnTheWay": "Relikty dziś: {found} z {limit}. Atak z szansą na relikt jest w drodze; następny pójdzie po jego bitwie.",
     "relicsDone": "Relikty dziś: {found} z {limit}. Do północy Druid już ich nie szuka.",
     "relicsGathering": "Relikty dziś: {found} z {limit}. Na atak z szansą na relikt ({needed} ludności, 5% z {population}) Druid zbiera w domu: {units}; wszystkie będą o {time}.",
-    "relicsOutOfReach": "Relikty dziś: {found} z {limit}. Atak z szansą na relikt potrzebuje {needed} ludności (5% z {population}), a jednostki, którymi Druid może farmić, tylu nie zbiorą."
+    "relicsOutOfReach": "Relikty dziś: {found} z {limit}. Atak z szansą na relikt potrzebuje {needed} ludności (5% z {population}), a jednostki, którymi Druid może farmić, tylu nie zbiorą.",
+    "relicTriesSinceMidnight": {
+      "one": "Od północy była {count} próba.",
+      "few": "Od północy były {count} próby.",
+      "many": "Od północy było {count} prób.",
+      "other": "Od północy były {count} próby."
+    },
+    "relicTriesSinceFind": {
+      "one": "Od ostatniego reliktu była {count} próba.",
+      "few": "Od ostatniego reliktu były {count} próby.",
+      "many": "Od ostatniego reliktu było {count} prób.",
+      "other": "Od ostatniego reliktu były {count} próby."
+    }
   },
   "game": {
     "title": "Wojska",
@@ -472,7 +488,7 @@
     "durationDiffers": "Gra liczy drogę do {village} na {game}, a Druid liczył {druid}.",
     "nextCycle": "Następne sprawdzenie o {time}: {reason}.",
     "farmLogFailed": "Nie udało się zapisać dziennika farmienia: {detail}",
-    "farmPaused": "Farmienie zostało wstrzymane, więc Druid nie wysyła kolejnych ataków.",
+    "farmClosing": "Druid się zamyka, więc nie wysyła kolejnych ataków.",
     "scoutSent": "Wysłano zwiad na {village}, na miejscu o {time}.",
     "scoutTried": "Próba: zwiad na {village} doszedł do potwierdzenia i nie został wysłany. Byłby na miejscu o {time}.",
     "relicsFound": "Relikty znalezione dziś: {found} z {limit}."
@@ -526,17 +542,6 @@
   },
   "farm": {
     "title": "Farmienie automatyczne",
-    "mode": "Tryb farmienia",
-    "modes": {
-      "off": "Wyłączone",
-      "dry": "Próba",
-      "live": "Wysyłanie"
-    },
-    "modeHint": "Próba: Druid odczytuje grę, planuje ataki i z każdym dochodzi do strony potwierdzenia w grze, ale niczego nie wysyła. Wysyłanie: Druid sam wysyła zaplanowane ataki i wraca do gry, gdy wracają wojska.",
-    "confirmLive": "Druid zacznie sam wysyłać ataki z konta {username} w świecie {world}, z jednostek do farmienia (limity są w karcie Wojska). Włączyć wysyłanie?",
-    "confirm": "Włącz wysyłanie",
-    "cancel": "Anuluj",
-    "saveFailed": "Nie udało się zmienić trybu farmienia.",
     "off": "Farmienie jest wyłączone.",
     "running": "Druid właśnie sprawdza grę…",
     "next": "Następne sprawdzenie o {time}: {reason}.",
@@ -576,26 +581,20 @@
       "recheck": "plan okazał się nieaktualny",
       "notReady": "Druid czeka na mapę albo ustawienia świata",
       "start": "pierwsze sprawdzenie",
-      "resume": "Druid wznawia farmienie po uruchomieniu",
+      "resume": "Druid wznawia farmienie po ponownym uruchomieniu",
       "busy": "Druid kończy inne zadanie",
       "retry": "ponowna próba po błędzie",
-      "botCheckSolved": "ochrona botowa została rozwiązana",
-      "resumed": "farmienie zostało wznowione"
+      "botCheckSolved": "ochrona botowa została rozwiązana"
     },
     "stoppedByUser": "Zatrzymano sprawdzanie gry, więc farmienie zostało wyłączone.",
-    "pause": "Wstrzymaj",
-    "resume": "Wznów",
-    "pauseHint": "Wstrzymanie nie przerywa tego, co Druid właśnie robi: kończy bieżący atak i czeka. Możesz wtedy zajrzeć do gry w jego oknie przeglądarki; po wznowieniu Druid najpierw odczyta grę od nowa.",
-    "paused": "Farmienie wstrzymane. Możesz grać w oknie przeglądarki Druida; kliknij „Wznów”, gdy skończysz.",
-    "pausing": "Wstrzymywanie: Druid kończy bieżący atak…",
-    "window": "Druid pracuje w pierwszej karcie swojego okna przeglądarki, które zostaje otwarte. Między zadaniami ta karta nazywa się „Druid – nie używaj tej karty”. Graj w innej karcie tego okna (Ctrl+T), a w karcie Druida tylko po wstrzymaniu farmienia.",
+    "window": "Druid pracuje w pierwszej karcie swojego okna przeglądarki, które zostaje otwarte. Między zadaniami ta karta nazywa się „Druid – nie używaj tej karty”. Graj w innej karcie tego okna (Ctrl+T), a w karcie Druida tylko przy wyłączonym farmieniu.",
     "scout": "zwiad",
     "scoutOnTheWay": "zwiad · w drodze",
     "scoutBack": "zwiad wrócił z raportem"
   },
   "stats": {
     "title": "Skuteczność farmienia",
-    "description": "Jak farmi Druid, dzień po dniu według czasu gry. Wykorzystanie wojska liczy się tylko wtedy, gdy wysyłanie jest włączone, bez pauz.",
+    "description": "Jak farmi Druid, dzień po dniu według czasu gry. Wykorzystanie wojska liczy się tylko wtedy, gdy farmienie jest włączone.",
     "loading": "Wczytywanie statystyk…",
     "noAccounts": "Statystyki pojawią się po dodaniu konta.",
     "empty": "Statystyki pojawią się, gdy Druid wyśle pierwsze ataki.",
@@ -629,6 +628,11 @@
     "manualLoot": "Twój łup",
     "attackCount": "Ataki",
     "runningTime": "Wysyłanie włączone",
-    "none": "—"
+    "none": "—",
+    "relics": "Znalezione relikty",
+    "relicsHint": "Relikty, które znalazły ataki wiosek konta, Druida i Twoje, i w której próbie. Próba to bitwa, w której walczyło co najmniej 5% ludności wioski; liczą się od północy, a po pierwszym relikcie dnia od nowa, tak jak gra zaczyna wtedy szansę od nowa. Obron Druid nie liczy, bo nie czyta ich raportów.",
+    "relicTry": "w {count}. próbie",
+    "relicTryUnknown": "próby nieznane",
+    "relicTryUnknownHint": "Druid nie znał wtedy ludności wioski, więc nie wie, które bitwy miały szansę."
   }
 }

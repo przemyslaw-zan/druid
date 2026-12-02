@@ -1,8 +1,20 @@
+import type { AccountInWorld } from '@druid/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
 import { I18nProvider } from '../i18n';
+
+/** The account and world chosen above the tabs, as the cards get them: Gracz_1 in Świat 236. */
+export const SHOWN: AccountInWorld = {
+  account: {
+    username: 'Gracz_1',
+    addedAt: '2026-11-26T10:00:00.000Z',
+    worlds: [{ id: 'pl236', name: 'Świat 236' }],
+    profile: '0b7c5a1e-2f4d-4c1a-9e3b-6d8f0a2b4c6e',
+  },
+  world: { id: 'pl236', name: 'Świat 236' },
+};
 
 /** Renders with the providers the app has: React Query (without retries) and Polish texts. */
 export function renderWithProviders(ui: ReactElement) {

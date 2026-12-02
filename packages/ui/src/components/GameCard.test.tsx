@@ -2,23 +2,9 @@ import { IDLE_STATUS, message, type GameWorld, type RunStatus } from '@druid/sha
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { mockApi, renderWithProviders } from '../test/render';
+import { mockApi, renderWithProviders, SHOWN } from '../test/render';
 import { GameCard } from './GameCard';
 
-const ACCOUNTS = {
-  'GET /api/accounts': {
-    body: {
-      accounts: [
-        {
-          username: 'Gracz_1',
-          addedAt: '2026-11-26T10:00:00.000Z',
-          worlds: [{ id: 'pl236', name: 'Świat 236' }],
-          profile: '0b7c5a1e-2f4d-4c1a-9e3b-6d8f0a2b4c6e',
-        },
-      ],
-    },
-  },
-};
 const WARSCHAU = { id: 377, name: 'Warschau', x: 484, y: 542 };
 const barbarian = (id: number, x: number, y: number) => ({
   id,
@@ -101,8 +87,8 @@ const READ: GameWorld = {
 };
 
 function show(game: GameWorld, routes = {}, status: RunStatus = IDLE_STATUS) {
-  const calls = mockApi({ ...ACCOUNTS, 'GET /api/game/pl236': { body: game }, ...routes });
-  return { calls, ...renderWithProviders(<GameCard status={status} />) };
+  const calls = mockApi({ 'GET /api/game/pl236': { body: game }, ...routes });
+  return { calls, ...renderWithProviders(<GameCard current={SHOWN} status={status} />) };
 }
 
 const refreshButton = () => screen.getByRole('button', { name: 'Odśwież: Gracz_1, Świat 236' });
@@ -256,6 +242,7 @@ describe('GameCard', () => {
     await screen.findByText('Odczytywanie gry w przeglądarce…');
     rerender(
       <GameCard
+        current={SHOWN}
         status={{
           ...IDLE_STATUS,
           lastRun: {
@@ -290,8 +277,8 @@ describe('GameCard', () => {
   });
 
   it('waits for an account before there is anything to read', async () => {
-    mockApi({ 'GET /api/accounts': { body: { accounts: [] } } });
-    renderWithProviders(<GameCard status={IDLE_STATUS} />);
+    mockApi({});
+    renderWithProviders(<GameCard current={null} status={IDLE_STATUS} />);
 
     expect(await screen.findByText('Wojska pojawią się po dodaniu konta.')).toBeInTheDocument();
   });

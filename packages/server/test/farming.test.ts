@@ -44,7 +44,8 @@ function scouted(id: number, at: Date): FakeReport {
 }
 
 /** The whole infantry, and a scout: what NEXT_DOOR gets once a scout has seen it. */
-const INFANTRY = { spear: 28, sword: 25, spy: 1 };
+/** The whole infantry: no scout goes with a raid. */
+const INFANTRY = { spear: 28, sword: 25 };
 
 function fakeGame(details: Partial<FakeGame> = {}): FakeGame {
   return {
@@ -209,7 +210,6 @@ describe('farming', () => {
         outOfRange: [],
         playerAttack: 5,
       },
-      model: { barbarianWall: 0 },
       attempts: [{ outcome: 'dry', plannedOneWaySeconds: 1320 }],
       next: { reason: 'return' },
       error: null,
@@ -241,7 +241,7 @@ describe('farming', () => {
     const [sent] = account.game.sent ?? [];
     const party = INFANTRY;
     expect(sent).toMatchObject({ type: 'attack', target: NEXT_DOOR, units: party });
-    expect(account.game.home).toMatchObject({ spear: 0, sword: 0, spy: 3 });
+    expect(account.game.home).toMatchObject({ spear: 0, sword: 0, spy: 4 });
     expect(recent).toEqual([
       expect.objectContaining({
         outcome: 'sent',
@@ -256,7 +256,7 @@ describe('farming', () => {
     expect(world.accounts[0]?.commands).toEqual([
       expect.objectContaining({ id: sent!.id, type: 'attack', target: NEXT_DOOR_VILLAGE }),
     ]);
-    expect(world.accounts[0]?.villages[0]?.home).toEqual({ spy: 3 });
+    expect(world.accounts[0]?.villages[0]?.home).toEqual({ spy: 4 });
     // Back when the troops are: 22 minutes there, 22 back.
     expect(Date.parse(status.nextAt!) - sent!.arrivesAt.getTime()).toBeGreaterThanOrEqual(
       1_320_000,
@@ -302,7 +302,7 @@ describe('farming', () => {
     expect(stats.accounts[0]?.days.length).toBeGreaterThan(0);
   });
 
-  it('sends a lone scout to a village never seen while no raid can go, then raids it', async () => {
+  it('sends a lone scout to a village never seen, and raids it once the scout has reported', async () => {
     // Only scouts at home.
     const account = player(fakeGame({ home: { spy: 4 } }));
     harness = await ready(account);
@@ -362,8 +362,9 @@ describe('farming', () => {
   });
 
   describe('relic hunting', () => {
-    /** Now in Polish time, as the treasury writes it. */
-    const polishNow = () => new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Warsaw' });
+    /** A moment in Polish time, as the treasury writes it: "2026-11-30 09:35:33". */
+    const polishTime = (at = new Date()) =>
+      at.toLocaleString('sv-SE', { timeZone: 'Europe/Warsaw' });
 
     /** The village's farming limits, set once its game has been read. */
     async function limit(h: Harness, limits: Record<string, number>) {
@@ -402,7 +403,7 @@ describe('farming', () => {
       expect(recent).toEqual([
         expect.objectContaining({
           attack: expect.objectContaining({
-            units: { knight: 1, light: 13, spy: 1 },
+            units: { knight: 1, light: 13 },
             relic: true,
           }) as unknown,
         }),
@@ -419,7 +420,45 @@ describe('farming', () => {
         population: 746,
         needed: 38,
         onTheWay: false,
+        // The scout's battle came before Druid first read the village's population.
+        tries: null,
         gathering: null,
+      });
+    });
+
+    it('counts the tries it took to find a relic, once it knows the village’s population', async () => {
+      // A village of 746 needs 38 for a chance at a relic.
+      const game = fakeGame({ population: 746, relics: [], reports: [] });
+      harness = await ready(player(game));
+      await hunting(harness);
+      await harness.readGame('Gracz_1');
+      // Then, a second apart: a raid too small, one with a chance, and one that found a relic.
+      const first = Math.ceil(Date.now() / 1000) * 1000 + 1000;
+      const at = (seconds: number) => new Date(first + seconds * 1000 + 100);
+      const battle = (id: number, seconds: number, light: number): FakeReport => ({
+        id,
+        at: at(seconds),
+        target: NEXT_DOOR,
+        sent: { light },
+        loot: { wood: 0, stone: 0, iron: 0, capacity: light * 80 },
+      });
+      game.reports.push(battle(401, 0, 2), battle(402, 1, 10), battle(403, 2, 10));
+      game.relics?.push({ id: 9, acquiredAt: polishTime(at(2)), discoveredBy: 7 });
+
+      await runCycle(harness, 'dry');
+
+      const stats = FarmStatsSchema.parse(
+        await (await harness.request('/api/game/pl236/stats')).json(),
+      );
+      expect(stats.accounts[0]?.relics).toEqual([
+        { name: 'Tandetna włócznia', at: at(2).toISOString(), tries: 2 },
+      ]);
+      const plan = GamePlanSchema.parse(
+        await (await harness.request('/api/game/pl236/plan')).json(),
+      );
+      expect(plan.accounts[0]?.plan?.relics).toMatchObject({
+        found: 1,
+        tries: { count: 0, sinceFind: true },
       });
     });
 
@@ -461,7 +500,7 @@ describe('farming', () => {
     });
 
     it('looks for no more once the day’s two are found', async () => {
-      const today = polishNow();
+      const today = polishTime();
       const account = player(
         fakeGame({
           population: 746,
@@ -527,7 +566,7 @@ describe('farming', () => {
     // No infantry may farm, and only three lekkich: the rycerz goes too, for the load.
     const plan = GamePlanSchema.parse(await (await harness.request('/api/game/pl236/plan')).json());
     expect(plan.accounts[0]?.plan?.attacks.map((attack) => attack.units)).toEqual([
-      { light: 3, knight: 1, spy: 1 },
+      { light: 3, knight: 1 },
     ]);
     const world = GameWorldSchema.parse(await (await harness.request('/api/game/pl236')).json());
     expect(world.accounts[0]?.limits).toEqual({ [WARSCHAU.id]: limits });
@@ -609,19 +648,24 @@ describe('farming', () => {
     expect(account.game.sent ?? []).toEqual([]);
   });
 
-  it('stops before its next attack once paused, and starts nothing until resumed', async () => {
+  it('stops before its next attack once turned off, leaving its tab on the game', async () => {
     // Two barbarian villages next door, so the first cycle plans two attacks.
     const second = { id: 4169, name: 'Wioska barbarzyńska', x: 485, y: 542, playerId: 0 };
     const account = player(fakeGame({ targets: [...FAKE_TARGETS, second] }));
     harness = await ready(account);
-    // The player pauses as soon as the first attack has gone.
-    account.game.onSent = () => harness?.app.farm.setPaused('pl236', 'Gracz_1', true);
+    // The player turns farming off as soon as the first attack has gone.
+    account.game.onSent = () => harness?.app.farm.setMode('pl236', 'Gracz_1', 'off');
 
     const { status, recent } = await runCycle(harness, 'live');
 
-    expect(status).toMatchObject({ mode: 'live', paused: true, state: 'paused', nextAt: null });
+    expect(status).toMatchObject({ mode: 'off', state: 'off', nextAt: null, error: null });
     expect(account.game.sent).toHaveLength(1);
     expect(recent.map((attempt) => attempt.outcome)).toEqual(['sent']);
-    expect(logKeys(await eventsOf(harness, status.lastCycle!.runId))).toContain('logs.farmPaused');
+    const events = await eventsOf(harness, status.lastCycle!.runId);
+    expect(logKeys(events)).toContain('logs.farmTurnedOff');
+    // The player may be about to look at the game in Druid's tab: it doesn't rest.
+    expect(
+      events.some((event) => event.type === 'step_started' && event.step.key === 'steps.rest'),
+    ).toBe(false);
   });
 });

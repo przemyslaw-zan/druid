@@ -1,24 +1,9 @@
-import type { FarmDay, FarmStats } from '@druid/shared';
+import type { FarmDay, FarmStats, RelicFind } from '@druid/shared';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { mockApi, renderWithProviders, wholeText } from '../test/render';
+import { infoAbout, mockApi, renderWithProviders, SHOWN, wholeText } from '../test/render';
 import { FarmStatsCard } from './FarmStatsCard';
-
-const ACCOUNTS = {
-  'GET /api/accounts': {
-    body: {
-      accounts: [
-        {
-          username: 'Gracz_1',
-          addedAt: '2026-11-26T10:00:00.000Z',
-          worlds: [{ id: 'pl236', name: 'Świat 236' }],
-          profile: '0b7c5a1e-2f4d-4c1a-9e3b-6d8f0a2b4c6e',
-        },
-      ],
-    },
-  },
-};
 
 function day(date: string, details: Partial<FarmDay> = {}): FarmDay {
   return {
@@ -57,9 +42,9 @@ const DAYS = [
   day('2026-11-28'),
 ];
 
-function withStats(days: FarmDay[]) {
-  const stats: FarmStats = { world: 'pl236', accounts: [{ username: 'Gracz_1', days }] };
-  return mockApi({ ...ACCOUNTS, 'GET /api/game/pl236/stats': { body: stats } });
+function withStats(days: FarmDay[], relics: RelicFind[] = []) {
+  const stats: FarmStats = { world: 'pl236', accounts: [{ username: 'Gracz_1', days, relics }] };
+  return mockApi({ 'GET /api/game/pl236/stats': { body: stats } });
 }
 
 function chart(name: string): HTMLElement {
@@ -76,7 +61,7 @@ describe('FarmStatsCard', () => {
   it('shows each day’s loot, how much the units were out and how full they came back', async () => {
     withStats(DAYS);
 
-    renderWithProviders(<FarmStatsCard />);
+    renderWithProviders(<FarmStatsCard current={SHOWN} />);
 
     expect(await screen.findByText(wholeText('razem 2300'))).toBeInTheDocument();
     expect(
@@ -99,7 +84,7 @@ describe('FarmStatsCard', () => {
   it('shows a day’s figures in the chart pointed at', async () => {
     withStats(DAYS);
     const user = userEvent.setup();
-    renderWithProviders(<FarmStatsCard />);
+    renderWithProviders(<FarmStatsCard current={SHOWN} />);
     await screen.findByText(wholeText('razem 2300'));
 
     await user.hover(
@@ -121,7 +106,7 @@ describe('FarmStatsCard', () => {
   it('shows the same figures as a table, newest day first', async () => {
     withStats(DAYS);
     const user = userEvent.setup();
-    renderWithProviders(<FarmStatsCard />);
+    renderWithProviders(<FarmStatsCard current={SHOWN} />);
 
     await user.click(await screen.findByRole('button', { name: 'Pokaż jako tabelę' }));
 
@@ -136,10 +121,36 @@ describe('FarmStatsCard', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
+  it('lists the relics the attacks found, newest first, and on which try', async () => {
+    withStats(DAYS, [
+      { name: 'Tandetny topór', at: '2026-11-28T00:41:40.476Z', tries: 2 },
+      { name: 'Tandetna włócznia', at: '2026-11-27T08:35:33.238Z', tries: null },
+    ]);
+
+    renderWithProviders(<FarmStatsCard current={SHOWN} />);
+
+    const list = await screen.findByRole('list', { name: 'Znalezione relikty' });
+    const [axe, spear] = within(list).getAllByRole('listitem');
+    expect(axe).toHaveTextContent(/^Tandetny topór.*2026.*w 2\. próbie$/);
+    // Its (i) explains why.
+    expect(spear).toHaveTextContent(/^Tandetna włócznia.*2026.*próby nieznane/);
+    expect(infoAbout('Znalezione relikty')).toHaveTextContent('co najmniej 5% ludności wioski');
+    expect(infoAbout('próby nieznane')).toHaveTextContent('Druid nie znał wtedy ludności wioski');
+  });
+
+  it('lists no relics while none were found', async () => {
+    withStats(DAYS);
+
+    renderWithProviders(<FarmStatsCard current={SHOWN} />);
+
+    await screen.findByText(wholeText('razem 2300'));
+    expect(screen.queryByRole('list', { name: 'Znalezione relikty' })).not.toBeInTheDocument();
+  });
+
   it('says when there is nothing to show yet', async () => {
     withStats([]);
 
-    renderWithProviders(<FarmStatsCard />);
+    renderWithProviders(<FarmStatsCard current={SHOWN} />);
 
     expect(
       await screen.findByText('Statystyki pojawią się, gdy Druid wyśle pierwsze ataki.'),

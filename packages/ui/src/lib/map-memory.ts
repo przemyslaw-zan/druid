@@ -10,7 +10,6 @@ export interface MapPlace {
 }
 
 const places = new Map<string, MapPlace>();
-let shownWorld: string | null = null;
 let listed = false;
 
 /**
@@ -25,12 +24,6 @@ export const mapMemory = {
   /** Opens the world's map on a square next time, at the zoom it was left at. */
   centreOn(world: string, centre: Point): void {
     places.set(world, { centre, scale: places.get(world)?.scale });
-    shownWorld = world;
-  },
-  /** The world whose map was shown last. */
-  world: (): string | null => shownWorld,
-  showWorld(world: string): void {
-    shownWorld = world;
   },
   /** Whether the villages were shown as a list rather than on the map. */
   listed: (): boolean => listed,
@@ -40,7 +33,6 @@ export const mapMemory = {
   /** For tests: each starts with a map that remembers nothing. */
   forget(): void {
     places.clear();
-    shownWorld = null;
     listed = false;
   },
 };

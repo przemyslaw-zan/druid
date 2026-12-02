@@ -1,27 +1,16 @@
 import {
   GAME_UNIT_ORDER,
   RESOURCES,
-  type Account,
   type Command,
   type Resources,
   type Translator,
   type UnitCounts,
-  type World,
   type WorldConfig,
 } from '@druid/shared';
 
 export { unitList, unitName } from '@druid/shared';
 
 type T = Translator['t'];
-
-/** The worlds the accounts play, each once, in the order they come. */
-export function worldsOf(accounts: readonly Account[]): World[] {
-  const worlds = new Map<string, World>();
-  for (const world of accounts.flatMap((account) => account.worlds)) {
-    if (!worlds.has(world.id)) worlds.set(world.id, world);
-  }
-  return [...worlds.values()];
-}
 
 /** The world's units in the game's order, without the militia, which never leaves home. */
 export function unitOrder(config: WorldConfig | null): string[] {

@@ -317,7 +317,7 @@ describe('reading the game', () => {
 });
 
 describe('the farming plan', () => {
-  it('plans from what was read: a first raid on the barbarian village never seen', async () => {
+  it('plans from what was read: a lone scout to the barbarian village never seen', async () => {
     const account = player({ ...fakeGame(), church: { villages: [WARSCHAU.id] } });
     harness = await startHarness([account]);
     await harness.addAccount(account);
@@ -330,25 +330,21 @@ describe('the farming plan', () => {
     const farm = plan.accounts[0]?.plan;
     expect(farm?.village).toEqual(WARSCHAU);
     expect(farm?.faith).toBe(true);
-    // No report mentions it, so it is worth what a first attack usually brings (325 until
-    // three are measured). No scout has seen a barbarian village's wall, so none is assumed,
-    // and the infantry, which picks first, can go. A scout goes along.
+    // No scout has seen it: a lone scout goes, and no raid until it has reported.
     expect(farm?.attacks).toEqual([
       expect.objectContaining({
+        kind: 'scout',
         village: NEXT_DOOR,
-        group: 'slow',
         firstVisit: true,
-        wall: 0,
         buildingsKnown: false,
-        expected: 325,
+        units: { spy: 1 },
       }),
     ]);
-    const [raid] = farm?.attacks ?? [];
-    expect(raid?.units.spy).toBe(1);
-    // The world's real settings, read from interface.php: pikinierzy carry 25, miecznicy 15,
-    // and a miecznik takes 22 minutes a square.
-    expect(raid?.capacity).toBe(25 * (raid?.units.spear ?? 0) + 15 * (raid?.units.sword ?? 0));
-    expect(Date.parse(raid!.arrivesAt) - Date.parse(farm!.generatedAt)).toBe(22 * 60_000);
+    expect(farm?.scouting).toMatchObject({ villages: 1, due: 1 });
+    // The world's real settings, read from interface.php: a zwiadowca takes 9 minutes a
+    // square.
+    const [scout] = farm?.attacks ?? [];
+    expect(Date.parse(scout!.arrivesAt) - Date.parse(farm!.generatedAt)).toBe(9 * 60_000);
   });
 
   it('plans at half strength where no church is in range', async () => {
@@ -373,9 +369,15 @@ describe('the farming plan', () => {
     expect(plan.accounts[0]?.plan?.faith).toBe(false);
     // At half strength the infantry, which picks first, needs every miecznik to beat no wall
     // without losses; the other pikinierzy, who couldn't go without miecznicy, go along.
-    expect(plan.accounts[0]?.plan?.attacks).toEqual([
-      expect.objectContaining({ group: 'slow', wall: 0, units: { spear: 28, sword: 25, spy: 1 } }),
+    const farm = plan.accounts[0]?.plan;
+    expect(farm?.attacks).toEqual([
+      expect.objectContaining({ group: 'slow', wall: 0, units: { spear: 28, sword: 25 } }),
     ]);
+    // The world's real settings, read from interface.php: pikinierzy carry 25, miecznicy 15,
+    // and a miecznik takes 22 minutes a square.
+    const [raid] = farm?.attacks ?? [];
+    expect(raid?.capacity).toBe(25 * 28 + 15 * 25);
+    expect(Date.parse(raid!.arrivesAt) - Date.parse(farm!.generatedAt)).toBe(22 * 60_000);
   });
 });
 

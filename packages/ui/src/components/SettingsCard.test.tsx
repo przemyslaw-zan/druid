@@ -27,23 +27,18 @@ describe('SettingsCard', () => {
     });
   });
 
-  it('saves frontier duty and the extra hour once they are typed', async () => {
+  it('saves how far scouting reaches and the extra hour once they are typed', async () => {
     const calls = mockApi({
       'GET /api/settings': { body: DEFAULTS },
       'PUT /api/settings': (body) => ({ body }),
     });
     renderWithProviders(<SettingsCard />);
     const width = await screen.findByRole('spinbutton', {
-      name: 'Szerokość pasa zwiadu, w polach',
+      name: 'Zasięg zwiadu poza wioskami farmionymi, w polach',
     });
-    const scouts = screen.getByRole('spinbutton', { name: 'Zwiadowcy naraz na zwiadzie' });
-    const rescout = screen.getByRole('spinbutton', { name: 'Ponowny zwiad po tylu godzinach' });
-    expect([width, scouts, rescout].map((field) => (field as HTMLInputElement).value)).toEqual([
-      '3',
-      '4',
-      '24',
-    ]);
-    expect(width).toHaveAccessibleDescription(/^Zwiadowcy oglądają wioski, o których Druid/);
+    expect((width as HTMLInputElement).value).toBe('1');
+    expect(width).toHaveAccessibleDescription(/^Zwiadowcy chodzą tylko sami/);
+    expect(width).toHaveAccessibleDescription(/Do jego raportu Druid tej wioski nie atakuje/);
 
     await userEvent.clear(width);
     await userEvent.type(width, '4.5');
@@ -54,18 +49,8 @@ describe('SettingsCard', () => {
     await waitFor(() =>
       expect(calls.at(-1)?.body).toEqual({
         ...DEFAULTS,
-        farming: { ...DEFAULTS.farming, frontierWidth: 4.5 },
+        farming: { ...DEFAULTS.farming, scoutingWidth: 4.5 },
       }),
-    );
-    await userEvent.clear(scouts);
-    await userEvent.type(scouts, '6{Enter}');
-    await waitFor(() =>
-      expect(calls.at(-1)?.body).toMatchObject({ farming: { frontierScouts: 6 } }),
-    );
-    await userEvent.clear(rescout);
-    await userEvent.type(rescout, '12{Enter}');
-    await waitFor(() =>
-      expect(calls.at(-1)?.body).toMatchObject({ farming: { rescoutHours: 12 } }),
     );
     const extra = screen.getByRole('spinbutton', { name: 'Dodatkowe godziny do każdego wyjazdu' });
     await userEvent.clear(extra);

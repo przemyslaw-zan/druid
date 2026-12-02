@@ -264,6 +264,19 @@ export class MapStore {
     };
   }
 
+  /**
+   * A village's points as the map stood at a moment (Unix milliseconds): from the newest
+   * copy of the map published by then. Undefined when the map didn't have the village yet.
+   */
+  pointsAt(id: number, at: number): number | undefined {
+    const row = this.#one(
+      'SELECT points FROM village_history WHERE village_id = ? AND at <= ? ORDER BY at DESC LIMIT 1',
+      id,
+      Math.floor(at / 1000),
+    );
+    return row ? Number(row.points) : undefined;
+  }
+
   /** A player by name, ignoring letter case. */
   playerNamed(name: string): MapPlayer | undefined {
     const row = this.#one(

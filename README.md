@@ -23,7 +23,8 @@ pnpm dev
 ```
 
 `pnpm dev` starts the UI at http://127.0.0.1:5173 and the API at http://127.0.0.1:4000, with
-hot reload. Development data goes to `.data/`, which git ignores. Adding an account in
+hot reload, and opens the UI in the default browser (Vite's `server.open`). Development data
+goes to `.data/`, which git ignores. Adding an account in
 development opens the real plemiona.pl, so you log in with a real account.
 
 In VS Code, install the recommended extensions (Prettier, ESLint, Vitest) to format on save
@@ -79,6 +80,10 @@ scripts/        packaging and the packaged-app smoke test
   Aktywność, Konta and Ustawienia. Only the open tab's card is loaded, and the address
   keeps which one it is (`#map`, or `#village/pl236/1971` for a village), so reloading and
   the Back button keep it. Farmienie opens first, or Konta while there is no account.
+- **Above the tabs** (`SelectionBar`): the account, then the world, that every tab shows,
+  and the switch that turns farming on or off for them. Another account stays in the same
+  world if it plays it too. The choice is kept between launches (`state/selection.json`,
+  `GET`/`PUT /api/selection`); without one, the first account and its first world.
   Explanations of sections, buttons and settings sit behind (i) icons. Each shows its
   explanation while the pointer is on it or it has the keyboard's focus, and keeps it after
   a click or tap until a click elsewhere or Escape. Screen readers hear it with the icon,
@@ -151,12 +156,12 @@ scripts/        packaging and the packaged-app smoke test
   - **Links:** buttons open the game (the world's `game.php`, in the window's session, so
     logged in) and Druid's UI in a new tab. In development the UI's address is Vite's
     (`AppOptions.uiUrl`).
-  - **Notes:** it says to play in another tab, and to pause farming before looking at the
-    game in this one.
+  - **Notes:** it says to play in another tab, and to turn farming off before looking at
+    the game in this one.
 
   The next task enters the game from there. Two cases leave the tab as it is instead: a
-  cycle the player paused, for them to look at it, and the game's bot check, for them to
-  solve it.
+  cycle the player turned off, for them to look at it, and the game's bot check, for them
+  to solve it.
 
 - **Reading the game** is a run, started by "Odśwież" in the Wojska tab
   (`POST /api/game/<world>/read`). It only opens pages; nothing is sent. In Druid's tab it
@@ -246,8 +251,8 @@ scripts/        packaging and the packaged-app smoke test
     scout or not). To that it adds production since, from the tartak, cegielnia and huta
     żelaza levels (30 an hour at level 1, about 16% more a level, 5 without the building),
     up to what the spichlerz holds less what the schowek hides. Hauls since (full ones
-    without a scout) are taken off. Villages no scout has seen are assumed to have the
-    usual buildings.
+    without a scout) are taken off. Raids only go where a scout has seen the buildings
+    as they are now (see Scouting).
   - **News ages**: other players farm the same villages. The estimate is trusted as much as
     the chance nobody else has raided the village by the time the attack arrives, which
     halves every so many hours. Druid measures that from the reports. Whenever a report
@@ -289,36 +294,33 @@ scripts/        packaging and the packaged-app smoke test
   - **Sizing**: an attack gets units for exactly what the village is expected to hold,
     filled pikinierzy and konnica first (slower units last, since an attack moves at its
     slowest unit's pace).
-  - **Villages never seen** are worth what a first attack typically brings, like news too
-    old to trust, so they compete with the known villages on distance. So does a village
-    whose reports never showed what it held (full hauls without a scout). Where a raid or a
-    scout is already on its way to such a village, nothing more goes until its report is in.
-    Before this, raids went only where there was news: after a night off, when all news was
-    old, the cavalry ran out of known villages and sent a lekki 20 squares, to 490|523,
-    while 21 villages never seen lay within 10. Replayed, that cycle sends the cavalry to the
-    24 nearest never-seen villages, 8 to 10 squares away, and the 15 nearest get the scouts.
-    Unseen walls are assumed as below, so a wall scouts see anywhere makes these raids
-    stronger too.
-  - **Frontier duty**: lone scouts look at the villages no raid goes to. The frontier
-    reaches as far as the farthest village farmed regularly (raided at
-    least twice in the last day) plus a band beyond it (3 squares, a setting). It takes in
-    every farmable village there that isn't farmed regularly itself. One is due a look when
-    Druid has never had news of it, or none for 24 hours (a setting), or its reports never
-    showed what it held (full hauls without a scout), and nothing of Druid's is on its way
-    there or going there now (a raid brings the news itself). Never-seen villages go first,
-    the nearest first, then those heard of longest ago; up to 4 scouts (a setting) are out
-    on frontier duty at a time. A scout's report shows what the village holds, its
-    buildings and its wall, so the first raid is sized to it, and a village left out after
-    its last report (defenders, losses) gets looked at again. A scout's homecoming wakes the
-    loop, since its report can make the village worth a raid; the statistics don't count it
-    as an attack. Frontier duty replaced the standard raiding party, which went on two of
-    407 raids.
-  - **Scouts with raids**: the scouts left after frontier duty go with raids, one each, to
-    the villages whose buildings a scout saw longest ago, never-seen ones first, and of
-    those, villages never visited before ones raided without a scout (a raid without losses
-    shows the wall can't be much). Given out in the order the raids were planned, as before,
-    they went to the busiest villages on every other raid while a quieter one (489|543) went
-    45 hours without.
+  - **Scouting** (the user's design, 2026-12-02): scouts never go with raids. Each goes
+    alone, and their only job is to keep the targets' buildings up to date. A village's
+    points come from its buildings alone (the game's points table, checked on 83 scouted
+    villages, gives the map's points exactly), so the same points mean the same buildings.
+    A target gets a scout when its points on the map differ from its points when a scout
+    last saw its buildings (a building added, or knocked down by rams), or when no scout
+    has seen it. Until that scout's report is read, no raid goes there: any change could be
+    a wall, and how many points it was isn't used to guess (the user's choice). Raids follow
+    the scouts, never the other way round: scouts go to the nearest targets first,
+    whatever raids would do. Every scout at home within the user's limit goes, one to a
+    barbarian village, and to a player's as many as an attack on a player needs; a target
+    a scout is on its way to gets no second one.
+    - **Where**: as far as the farthest village farmed regularly (raided at least twice in
+      the last day), or the nearest target before any is, and 1 square beyond (a setting).
+      The farmed villages themselves are included. As raids reach farther, so does
+      scouting.
+    - **What it costs**: on 1 Dec, the 66 barbarian villages within that area changed
+      points 90 times, about 89 scout trips and 181 scout-hours a day; scouts riding with
+      raids took about 140 that day. Only 3% of raids came back full, the only case where a
+      riding scout told anything about resources (a median of 93 left).
+    - **What it can't catch**: the game publishes the map hourly, and a scout then takes an
+      hour or so to get there. A raid already on its way when a wall is finished still
+      meets it, as at 491|535 on 1 Dec, where the +8 points showed in the map an hour
+      after the raid left.
+    - It replaced frontier duty (lone scouts to villages without news for a day, up to a
+      set number at a time), scouts riding with raids, first raids on villages never seen,
+      and the walls assumed where no scout had looked.
   - **Units that can't go alone**: a group's units left at home that couldn't attack by
     themselves go along with that group's attacks, wherever those still win without
     losses. Pikinierzy without miecznicy are the usual case: alone, it would take 76 of
@@ -338,21 +340,6 @@ scripts/        packaging and the packaged-app smoke test
     unit; scouts don't fight; the night bonus doubles troops, not the wall's defence. So
     one lekki is safe against no wall, wall 1 takes four, wall 2 thirty-two. Villages with
     a wall above 5, whose defence isn't known, are left out.
-  - **Unseen walls**: where no scout has seen the buildings, Druid assumes the highest wall
-    scouts have seen in any barbarian village (none so far), in every barbarian village,
-    whatever its size: its points say nothing about its wall. Barbarian villages grow
-    alike (on pl236 they gain about 6 points a day), so one that has built a wall means any
-    of them may have. Players' villages are lived in, so they get at least wall 1. A scout
-    on frontier duty shows the real wall before the first raid, and attacks are sized to it.
-    - Infantry can't beat even wall 1 without losses (it would take hundreds of
-      miecznicy). So once one barbarian village shows a wall, only the cavalry raids those
-      whose buildings no scout has seen, and only villages known to have no wall are left
-      to the infantry.
-    - A spare level on top of every wall, in case one grew meanwhile, isn't worth it. The
-      villages' growth goes into the spichlerz, production, schowek, farm and ratusz: no
-      wall grew in the 32 levels scouts saw added. And replaying a cycle with every wall
-      one higher cut the expected loot by more than half (1 232 instead of 2 687), with
-      all the infantry home.
   - **Units that may farm**: in the Wojska tab's "Na farmienie" column the user sets, for
     each unit of each village, how many may be out farming at once. Every unit farming can
     use has a row, owned yet or not; szlachcic and the siege engines aren't used. Each has
@@ -388,10 +375,23 @@ scripts/        packaging and the packaged-app smoke test
       those taken with a conquered village, which wait there for a day, don't. Once 2 are
       found it isn't read again until midnight. The world's settings say whether it has
       relics (`relics` or `relics_new`), and each unit's population.
+    - **Tries**: the treasury gives a relic's time to the second, and one found in a battle
+      has the battle's time (its report has the milliseconds too), which ties it to the
+      report on one of the account's attacks. Its tries are the account's battles with a
+      chance from midnight, or from the day's first find, up to it, itself included:
+      Druid's attacks and the player's own whose army was at least 5% of the village's
+      population as Druid last read it before the battle (the `populations` table keeps
+      each village's population whenever it changes). The player's relics are kept for good
+      (`relic_finds`), as making one of three uses others up. A relic none of the attacks
+      found (made of three, found in defence, whose reports Druid doesn't read, or taken
+      with a village) is left out and doesn't start the count over. Battles from before
+      Druid first read the village's population can't be told, and leave the count
+      unknown. The plan says today's tries so far; the Skuteczność tab lists the finds.
   - Only the first of an account's villages is planned from for now.
-- **The farming loop** (`automation/farm-loop.ts`, turned on in the Farmienie tab through
-  `PUT /api/game/<world>/farming`) is off until the user turns it on, as a dry run
-  ("Próba") or for real ("Wysyłanie", which asks once more). Each cycle is a run
+- **The farming loop** (`automation/farm-loop.ts`, switched above the tabs through
+  `PUT /api/game/<world>/farming`) is off until the user turns it on, and off again every
+  time Druid starts (the user's choice, 2026-12-01). On means for real; the API also takes a
+  dry run (`"mode": "dry"`), which the tests use. Each cycle is a run
   (`automation/farm-cycle.ts`): it reads the game as "Odśwież" does, plans, and takes each
   planned attack to the game's confirmation page the way a player would: the rally point
   opened with the target (`screen=place&target=<id>`), the units typed in, "Napad". There
@@ -402,18 +402,20 @@ scripts/        packaging and the packaged-app smoke test
   recorded, and gets the report of its battle once that is read.
   - **When**: the next cycle is when troops come back (with any that follow within two
     minutes), or sooner if a village the plan knows will hold enough for the units left at
-    home; an hour later at the latest, and never sooner than a minute. Frontier duty alone
-    doesn't wake the loop: its scouts go with the next cycle. A dry run counts the
+    home; an hour later at the latest, and never sooner than a minute. A scout doesn't wake
+    the loop when it leaves (it goes with the cycle); its homecoming does. A dry run counts the
     units it tried as out until they would have been back. A cycle waits for any other
     task, and the user's mode change applies from the next attack on.
-  - **Pausing** ("Wstrzymaj"): the loop starts no cycle, and one in progress stops before
-    its next attack, never in the middle of one. Meanwhile the player can look at the game
-    in Druid's window; "Wznów" starts a cycle at once, which reads the game first. A pause
-    is kept while Druid is off, and turning the loop off or on again ends it.
+  - **Turning off**: the loop starts no cycle, and one in progress stops before its next
+    attack, never in the middle of one, and leaves Druid's tab on the game. Meanwhile the
+    player can look at the game there; turned on again, a cycle starts at once and reads
+    the game first.
   - **Stopping**: Stop during a cycle also turns farming off. A cycle that needs the user
     (a closed tab instead of a solved bot check, an expired login) turns it off at once,
-    three failed cycles in a row too; the Farmienie tab says why. A loop that was on (and
-    not paused) picks up again 30 seconds after Druid starts.
+    three failed cycles in a row too; the switch says why. Druid starting turns off every
+    loop that was on. The one exception is development: when tsx watch restarts the server
+    after a change to the code (the same watcher started it, `state/dev-session.json`), a
+    loop that was on picks up again 30 seconds later.
 - **Looking back at decisions.** Each farming cycle leaves these in its run folder
   (`data/runs/<run-id>/`). They are logs for debugging and improving the algorithm, so the
   UI doesn't show them:
@@ -422,12 +424,12 @@ scripts/        packaging and the packaged-app smoke test
     farming and what the plan could use; the village's movements, the whitelist and the
     villages left out. For attacks on players, it holds the morale against each, those out
     of range, and the smallest attack. Then the model: the half-life with every report it
-    was measured on, the first-visit haul, the unseen wall, the usual buildings. For every
-    village with reports it holds the last known amount, buildings, production, attacks on
-    their way, and the estimate and its discount at that moment. It also holds the planned
+    was measured on, the first-visit haul, the usual buildings. For every village with
+    reports it holds the last known amount, buildings (and whether they are up to date),
+    production, attacks on their way, and the estimate and its discount at that moment. It also holds the planned
     attacks with why they are that size (the defence beaten, the share of strength kept
     with the morale, the strength at the worst luck, the losses that gives), the rankings,
-    the excluded villages and the frontier. Each attempt has the game's own figures: owner,
+    the excluded villages and scouting. Each attempt has the game's own figures: owner,
     trip time (to compare with Druid's), morale and strength.
     Last come the next cycle and why, and any error.
   - `events.jsonl`, the lines of the Aktywność tab; and `pages/*.html`, the game's page
@@ -446,10 +448,12 @@ scripts/        packaging and the packaged-app smoke test
     attacks rather than at home. Each unit counts by what it carries, from when an attack
     left until it came back. This counts only while the loop was sending. At the end of
     each sending cycle the loop records what it could farm with, at home or out (the
-    `farm_samples` table). A pause, turning it off, a cycle that turns it off and closing
-    Druid each record that it stopped. Two records more than 75 minutes apart mean it
+    `farm_samples` table). Turning it off, a cycle that turns it off and closing Druid each
+    record that it stopped. Two records more than 75 minutes apart mean it
     wasn't running in between.
   - **Loot fill**: how much Druid's attacks brought back, against what they could carry.
+  - **Relics found**: each relic the account's attacks found over those days, and on which
+    try (see Relic hunting).
 
 - **Runs.** `RunController` runs one task at a time. A task has a title and a job. The job
   reports named steps and log lines, and throws a `UserFacingError` to tell the user in

@@ -2,7 +2,7 @@ import type { MapStatus, VillageDetails, WorldMap } from '@druid/shared';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { mockApi, renderWithProviders, wholeText } from '../test/render';
+import { mockApi, renderWithProviders, SHOWN, wholeText } from '../test/render';
 import { MapCard } from './MapCard';
 
 const STATUS: MapStatus = {
@@ -56,18 +56,6 @@ function showMap(extra: Parameters<typeof mockApi>[0] = {}) {
   opened = [];
   const calls = mockApi({
     'GET /api/map': { body: { worlds: [STATUS] } },
-    'GET /api/accounts': {
-      body: {
-        accounts: [
-          {
-            username: 'Gracz_1',
-            addedAt: '2026-11-26T10:00:00.000Z',
-            worlds: [{ id: 'pl236', name: 'Świat 236' }],
-            profile: '0b7c5a1e-2f4d-4c1a-9e3b-6d8f0a2b4c6e',
-          },
-        ],
-      },
-    },
     'GET /api/map/pl236/accounts': {
       body: {
         accounts: [
@@ -91,7 +79,11 @@ function showMap(extra: Parameters<typeof mockApi>[0] = {}) {
     ...extra,
   });
   renderWithProviders(
-    <MapCard selected={null} onOpenVillage={(world, id) => opened.push([world, id])} />,
+    <MapCard
+      world={SHOWN.world}
+      selected={null}
+      onOpenVillage={(world, id) => opened.push([world, id])}
+    />,
   );
   return calls;
 }

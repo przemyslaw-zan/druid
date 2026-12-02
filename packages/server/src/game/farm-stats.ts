@@ -34,7 +34,7 @@ export function accountFarmDays(
   now: Date,
   days = STATS_DAYS,
 ): FarmDay[] {
-  const from = polishMidnight(firstDay(now.getTime(), days));
+  const from = statsSince(now, days);
   const read = store.lastRead(username);
   const villages = read ? store.villagesOf(read.playerId).map((own) => own.village.id) : [];
   return farmDays({
@@ -107,7 +107,7 @@ export function farmDays({
   for (const attempt of sent) {
     if (!attempt.report) continue;
     druid.add(attempt.report.id);
-    // A lone scout on frontier duty brings news, not loot: it is no attack here.
+    // A lone scout brings news, not loot: it is no attack here.
     if (attempt.attack.kind === 'scout') continue;
     const stats = on(attempt.report.at);
     if (!stats) continue;
@@ -196,6 +196,11 @@ function spread(from: number, to: number, add: (date: string, hours: number) => 
     add(date, (end - start) / HOUR);
     start = end;
   }
+}
+
+/** When the first of the days shown begins. */
+export function statsSince(now: Date, days = STATS_DAYS): number {
+  return polishMidnight(firstDay(now.getTime(), days));
 }
 
 /** The first of the last `days` Polish days, up to the one `now` is in. */

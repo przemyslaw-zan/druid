@@ -1,15 +1,21 @@
-import type { FarmDay, Language, World } from '@druid/shared';
+import {
+  accountKey,
+  type AccountInWorld,
+  type FarmDay,
+  type Language,
+  type RelicFind,
+  type World,
+} from '@druid/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { api, errorText } from '../api';
 import { useI18n } from '../i18n';
-import { durationText, worldsOf } from '../lib/game';
+import { durationText } from '../lib/game';
 import { rich } from '../lib/rich';
 import { ResourceTotal } from './ResourceIcon';
 import { DayColumns, type DayHover } from './DayColumns';
 import { InfoTip } from './InfoTip';
 import { Button, Card } from './ui';
-import { WorldTabs } from './WorldTabs';
 
 const DRUID = 'var(--chart-druid)';
 const OTHER = 'var(--chart-other)';
@@ -18,45 +24,27 @@ type Chart = 'loot' | 'uptime' | 'fill';
 
 /**
  * How well the farming loop does, day by day: what it looted, how much of the time the units
- * it may use were out farming, and how full they came back. Over weeks, it shows whether a
- * change to the plan made farming better.
+ * it may use were out farming, and how full they came back, for the account and world chosen
+ * above the tabs. Over weeks, it shows whether a change to the plan made farming better.
  */
-export function FarmStatsCard() {
-  const i18n = useI18n();
-  const { t } = i18n;
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: api.getAccounts });
-  const [chosen, setChosen] = useState<string | null>(null);
-
-  let content;
-  if (accounts.isPending) {
-    content = <p className="text-sm text-ink-2">{t('stats.loading')}</p>;
-  } else if (accounts.isError) {
-    content = (
-      <p role="alert" className="text-sm text-critical-ink">
-        {errorText(accounts.error, i18n)}
-      </p>
-    );
-  } else {
-    const worlds = worldsOf(accounts.data);
-    const world = worlds.find((candidate) => candidate.id === chosen) ?? worlds[0];
-    content = world ? (
-      <div className="space-y-4">
-        <WorldTabs worlds={worlds} current={world.id} onChoose={setChosen} />
-        <WorldStats key={world.id} world={world} />
-      </div>
-    ) : (
-      <p className="text-sm text-ink-2">{t('stats.noAccounts')}</p>
-    );
-  }
-
+export function FarmStatsCard({ current }: { current: AccountInWorld | null }) {
+  const { t } = useI18n();
   return (
     <Card title={t('stats.title')} description={t('stats.description')}>
-      {content}
+      {current ? (
+        <WorldStats
+          key={`${current.world.id}/${current.account.username}`}
+          world={current.world}
+          username={current.account.username}
+        />
+      ) : (
+        <p className="text-sm text-ink-2">{t('stats.noAccounts')}</p>
+      )}
     </Card>
   );
 }
 
-function WorldStats({ world }: { world: World }) {
+function WorldStats({ world, username }: { world: World; username: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   // Every cycle that ends refreshes it; this keeps today's figures going in between.
@@ -74,24 +62,17 @@ function WorldStats({ world }: { world: World }) {
       </p>
     );
   }
-  const several = stats.data.accounts.length > 1;
-  return (
-    <div className="space-y-6">
-      {stats.data.accounts.map(({ username, days }) => (
-        <section key={username} className="space-y-4">
-          {several && <h3 className="font-medium break-all">{username}</h3>}
-          {days.length > 0 ? (
-            <AccountStats days={days} />
-          ) : (
-            <p className="text-sm text-ink-2">{t('stats.empty')}</p>
-          )}
-        </section>
-      ))}
-    </div>
+  const account = stats.data.accounts.find(
+    (candidate) => accountKey(candidate.username) === accountKey(username),
+  );
+  return account && account.days.length > 0 ? (
+    <AccountStats days={account.days} relics={account.relics} />
+  ) : (
+    <p className="text-sm text-ink-2">{t('stats.empty')}</p>
   );
 }
 
-function AccountStats({ days }: { days: FarmDay[] }) {
+function AccountStats({ days, relics }: { days: FarmDay[]; relics: RelicFind[] }) {
   const i18n = useI18n();
   const { t } = i18n;
   const format = useFormats(i18n.language);
@@ -247,12 +228,49 @@ function AccountStats({ days }: { days: FarmDay[] }) {
         />
       </ChartBlock>
 
+      {relics.length > 0 && <RelicFinds relics={relics} />}
+
       <div className="space-y-3">
         <Button size="small" aria-expanded={table} onClick={() => setTable(!table)}>
           {table ? t('stats.hideTable') : t('stats.showTable')}
         </Button>
         {table && <StatsTable days={days} format={format} />}
       </div>
+    </div>
+  );
+}
+
+/** The relics the account's attacks found, newest first, and on which try each. */
+function RelicFinds({ relics }: { relics: RelicFind[] }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const title = t('stats.relics');
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-1">
+        <h4 className="text-sm font-medium">{title}</h4>
+        <InfoTip topic={title}>{t('stats.relicsHint')}</InfoTip>
+      </div>
+      <ul aria-label={title} className="divide-y divide-line rounded-md border border-line text-sm">
+        {relics.map((find) => (
+          <li key={find.at} className="flex flex-wrap items-center gap-x-3 px-3 py-1.5">
+            <span className="font-medium">{find.name}</span>
+            <span className="text-ink-2 tabular-nums">{i18n.formatDateTime(find.at)}</span>
+            <span className="ml-auto flex items-center gap-1 tabular-nums">
+              {find.tries === null ? (
+                <>
+                  {t('stats.relicTryUnknown')}
+                  <InfoTip topic={t('stats.relicTryUnknown')}>
+                    {t('stats.relicTryUnknownHint')}
+                  </InfoTip>
+                </>
+              ) : (
+                t('stats.relicTry', { count: find.tries })
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

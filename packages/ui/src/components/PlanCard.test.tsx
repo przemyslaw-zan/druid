@@ -4,28 +4,15 @@ import type {
   Farming,
   FarmStatus,
   GamePlan,
+  PlannedAttack,
   RankedVillage,
 } from '@druid/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { infoAbout, mockApi, renderWithProviders } from '../test/render';
+import { infoAbout, mockApi, renderWithProviders, SHOWN } from '../test/render';
 import { PlanCard } from './PlanCard';
 
-const ACCOUNTS = {
-  'GET /api/accounts': {
-    body: {
-      accounts: [
-        {
-          username: 'Gracz_1',
-          addedAt: '2026-11-26T10:00:00.000Z',
-          worlds: [{ id: 'pl236', name: 'Świat 236' }],
-          profile: '0b7c5a1e-2f4d-4c1a-9e3b-6d8f0a2b4c6e',
-        },
-      ],
-    },
-  },
-};
 const WARSCHAU = { id: 377, name: 'Warschau', x: 484, y: 542 };
 const barbarian = (id: number, x: number, y: number) => ({
   id,
@@ -61,21 +48,6 @@ const PLAN: FarmPlan = {
   attacks: [
     {
       group: 'fast',
-      village: barbarian(856, 481, 540),
-      playerId: 0,
-      distance: 3.6,
-      firstVisit: false,
-      wall: 0,
-      buildingsKnown: true,
-      expected: 114,
-      units: { light: 2, spy: 1 },
-      capacity: 160,
-      arrivesAt: '2026-11-27T15:36:00.000Z',
-      returnsAt: '2026-11-27T16:12:00.000Z',
-      score: 51.84,
-    },
-    {
-      group: 'fast',
       village: barbarian(4000, 486, 540),
       playerId: 0,
       distance: 2.8,
@@ -92,18 +64,18 @@ const PLAN: FarmPlan = {
     },
     {
       group: 'fast',
-      village: barbarian(4002, 479, 544),
+      village: barbarian(856, 481, 540),
       playerId: 0,
-      distance: 5.4,
-      firstVisit: true,
-      wall: 0,
-      buildingsKnown: false,
-      expected: 26,
-      units: { light: 1 },
-      capacity: 80,
-      arrivesAt: '2026-11-27T15:54:00.000Z',
-      returnsAt: '2026-11-27T16:48:00.000Z',
-      score: 13.02,
+      distance: 3.6,
+      firstVisit: false,
+      wall: 1,
+      buildingsKnown: true,
+      expected: 114,
+      units: { light: 4 },
+      capacity: 320,
+      arrivesAt: '2026-11-27T15:36:00.000Z',
+      returnsAt: '2026-11-27T16:12:00.000Z',
+      score: 51.84,
     },
   ],
   ranking: {
@@ -136,16 +108,16 @@ const PLAN: FarmPlan = {
     firstVisitHaul: 46,
     firstVisits: 11,
     extraHours: 1,
-    unscoutedWall: { barbarian: 0, players: 1 },
   },
-  frontier: { farmed: 4.5, reach: 7.5, villages: 36, due: 12, scoutsOut: 3 },
+  scouting: { farmed: 4.5, reach: 5.5, villages: 36, due: 12, scoutsOut: 3 },
   outOfRange: [],
   relics: null,
 };
+/** The plan's lone scout, and its raid. */
+const [SCOUTING, RAID] = PLAN.attacks as [PlannedAttack, PlannedAttack];
 
 const OFF: FarmStatus = {
   mode: 'off',
-  paused: false,
   state: 'off',
   nextAt: null,
   nextReason: null,
@@ -158,14 +130,13 @@ const farmingOf = (status: FarmStatus = OFF, recent: Attempt[] = []): Farming =>
   accounts: [{ username: 'Gracz_1', status, recent }],
 });
 
-function show(plan: GamePlan, routes = {}, farming = farmingOf()) {
+function show(plan: GamePlan, routes = {}, farming = farmingOf(), current = SHOWN) {
   const calls = mockApi({
-    ...ACCOUNTS,
     'GET /api/game/pl236/plan': { body: plan },
     'GET /api/game/pl236/farming': { body: farming },
     ...routes,
   });
-  renderWithProviders(<PlanCard />);
+  renderWithProviders(<PlanCard current={current} />);
   return calls;
 }
 
@@ -182,6 +153,24 @@ describe('PlanCard', () => {
     expect(await screen.findByText(/^Plan pojawi się, gdy Druid odczyta grę/)).toBeInTheDocument();
   });
 
+  it('shows the account chosen above the tabs', async () => {
+    const both = planned(PLAN);
+    both.accounts.push({ username: 'Gracz_2', plan: null });
+    show(both, {}, farmingOf(), { ...SHOWN, account: { ...SHOWN.account, username: 'Gracz_2' } });
+
+    expect(await screen.findByText(/^Plan pojawi się, gdy Druid odczyta grę/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('table', { name: 'Ataki, które Druid wysłałby teraz' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('waits for an account', () => {
+    mockApi({});
+    renderWithProviders(<PlanCard current={null} />);
+
+    expect(screen.getByText('Plan pojawi się po dodaniu konta.')).toBeInTheDocument();
+  });
+
   it('lists the attacks Druid would send now, made of the units at home', async () => {
     show(planned(PLAN));
 
@@ -193,18 +182,17 @@ describe('PlanCard', () => {
       'Każdy atak jest na tyle silny, by wygrać bez strat nawet przy najgorszym szczęściu (−25%).',
     );
     const table = screen.getByRole('table', { name: 'Ataki, które Druid wysłałby teraz' });
-    const [, sized, scouting, firstRaid] = within(table).getAllByRole('row');
-    expect(sized).toHaveTextContent('Wioska barbarzyńska (481|540)');
-    expect(sized).toHaveTextContent('Szybkie (konnica)');
-    expect(sized).toHaveTextContent('Zwiadowca 1, Lekki kawalerzysta 2');
-    expect(sized).toHaveTextContent('114 z 160');
+    const [, scouting, sized] = within(table).getAllByRole('row');
     // A lone scout looks at a village Druid knows nothing about; it brings news, not loot.
     expect(scouting).toHaveTextContent('Wioska barbarzyńska (486|540)Zwiad · nigdy niewidziana');
     expect(scouting).toHaveTextContent('Zwiadowca 1');
     expect(scouting).toHaveTextContent(/—$/);
-    // A raid on a village never seen expects what a first attack usually brings.
-    expect(firstRaid).toHaveTextContent('Szybkie (konnica) · pierwszy atak');
-    expect(firstRaid).toHaveTextContent('26 z 80');
+    // A raid, sized to the wall a scout saw, with no scout along.
+    expect(sized).toHaveTextContent('Wioska barbarzyńska (481|540)');
+    expect(sized).toHaveTextContent('Szybkie (konnica) · mur 1');
+    expect(sized).toHaveTextContent('Lekki kawalerzysta 4');
+    expect(sized).not.toHaveTextContent('Zwiadowca');
+    expect(sized).toHaveTextContent('114 z 320');
   });
 
   it('ranks the villages for each unit group, the fast one first', async () => {
@@ -231,25 +219,27 @@ describe('PlanCard', () => {
   });
 
   it('says how relic hunting stands, and marks the attack big enough for a relic', async () => {
-    const relic = { ...PLAN.attacks[0]!, relic: true as const };
+    const relic = { ...RAID, relic: true as const };
     const relics = {
       found: 1,
       limit: 2,
       population: 746,
       needed: 38,
       onTheWay: false,
+      tries: { count: 2, sinceFind: true },
       gathering: null,
     };
-    show(planned({ ...PLAN, attacks: [relic, ...PLAN.attacks.slice(1)], relics }));
+    show(planned({ ...PLAN, attacks: [SCOUTING, relic], relics }));
 
     expect(
       await screen.findByText(
-        'Relikty dziś: 1 z 2. Szansę na relikt daje atak z co najmniej 38 ludności (5% z 746).',
+        'Relikty dziś: 1 z 2. Szansę na relikt daje atak z co najmniej 38 ludności (5% z 746). Od ostatniego reliktu były 2 próby.',
       ),
     ).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Ataki, które Druid wysłałby teraz' });
-    expect(within(table).getAllByRole('row')[1]).toHaveTextContent(
-      'Szybkie (konnica) · szansa na relikt',
+    // After the scout's row, the raid's.
+    expect(within(table).getAllByRole('row')[2]).toHaveTextContent(
+      'Szybkie (konnica) · mur 1 · szansa na relikt',
     );
   });
 
@@ -260,12 +250,34 @@ describe('PlanCard', () => {
       population: 746,
       needed: 38,
       onTheWay: false,
+      tries: { count: 3, sinceFind: true },
       gathering: null,
     };
     show(planned({ ...PLAN, relics }));
 
+    // No tries once the day's are found: there are no more chances.
     expect(
       await screen.findByText('Relikty dziś: 2 z 2. Do północy Druid już ich nie szuka.'),
+    ).toBeInTheDocument();
+  });
+
+  it('counts the tries since midnight while none is found yet', async () => {
+    const relic = { ...RAID, relic: true as const };
+    const relics = {
+      found: 0,
+      limit: 2,
+      population: 746,
+      needed: 38,
+      onTheWay: false,
+      tries: { count: 5, sinceFind: false },
+      gathering: null,
+    };
+    show(planned({ ...PLAN, attacks: [SCOUTING, relic], relics }));
+
+    expect(
+      await screen.findByText(
+        'Relikty dziś: 0 z 2. Szansę na relikt daje atak z co najmniej 38 ludności (5% z 746). Od północy było 5 prób.',
+      ),
     ).toBeInTheDocument();
   });
 
@@ -276,6 +288,8 @@ describe('PlanCard', () => {
       population: 746,
       needed: 38,
       onTheWay: false,
+      // Not known: no count.
+      tries: null,
       gathering: {
         group: 'slow' as const,
         units: { spear: 38, sword: 4 },
@@ -298,13 +312,14 @@ describe('PlanCard', () => {
       population: 746,
       needed: 38,
       onTheWay: false,
+      tries: { count: 1, sinceFind: false },
       gathering: null,
     };
     show(planned({ ...PLAN, relics }));
 
     expect(
       await screen.findByText(
-        'Relikty dziś: 0 z 2. Atak z szansą na relikt potrzebuje 38 ludności (5% z 746), a jednostki, którymi Druid może farmić, tylu nie zbiorą.',
+        'Relikty dziś: 0 z 2. Atak z szansą na relikt potrzebuje 38 ludności (5% z 746), a jednostki, którymi Druid może farmić, tylu nie zbiorą. Od północy była 1 próba.',
       ),
     ).toBeInTheDocument();
   });
@@ -320,10 +335,10 @@ describe('PlanCard', () => {
     );
     expect(model).toHaveTextContent('Pierwszy atak na wioskę przynosi zwykle 46 (z 11 wiosek).');
     expect(model).toHaveTextContent(
-      'Zasięg zwiadu: 7,5 pola od wioski (wioski farmione regularnie sięgają 4,5 pola). Pozostałe wioski w zasięgu: 36, w tym czekające na zwiad: 12. Zwiadowcy w drodze: 3.',
+      'Zwiadowcy pilnują budynków wiosek do 5,5 pola od wioski (wioski farmione regularnie sięgają 4,5 pola). Wioski w zasięgu: 36, w tym czekające na zwiad: 12. Zwiadowcy w drodze: 3.',
     );
     expect(model).toHaveTextContent(
-      'Tam, gdzie zwiad nie widział budynków, Druid zakłada mur 0 w wioskach barbarzyńskich, najwyższy, jaki zwiad widział w którejś z nich, a mur 1 w wioskach graczy.',
+      'Wioska, której punkty zmieniły się od ostatniego zwiadu albo której żaden zwiad nie widział, czeka na zwiad, a do tego czasu Druid jej nie atakuje.',
     );
     expect(
       screen.getByText('1 znana wioska ma na razie mniej niż najmniejszy łup.'),
@@ -336,14 +351,14 @@ describe('PlanCard', () => {
     ).toBeInTheDocument();
   });
 
-  it('says where the frontier starts before any village is farmed regularly', async () => {
+  it('says where scouting reaches before any village is farmed regularly', async () => {
     show(
-      planned({ ...PLAN, frontier: { farmed: 0, reach: 3, villages: 4, due: 4, scoutsOut: 0 } }),
+      planned({ ...PLAN, scouting: { farmed: 0, reach: 3, villages: 4, due: 4, scoutsOut: 0 } }),
     );
 
     expect(
       await screen.findByText(
-        /Zasięg zwiadu: 3 pola od wioski \(żadna wioska nie jest jeszcze farmiona regularnie\)\. Wioski w zasięgu: 4, w tym czekające na zwiad: 4\. Zwiadowcy w drodze: 0\./,
+        /Zwiadowcy pilnują budynków wiosek do 3 pola od wioski \(żadna wioska nie jest jeszcze farmiona regularnie, więc od najbliższej\)\. Wioski w zasięgu: 4, w tym czekające na zwiad: 4\. Zwiadowcy w drodze: 0\./,
       ),
     ).toBeInTheDocument();
   });
@@ -404,7 +419,7 @@ describe('PlanCard', () => {
   });
 });
 
-describe('PlanCard: the farming loop', () => {
+describe('PlanCard: what the farming loop did', () => {
   const attempt = (id: number, details: Partial<Attempt>): Attempt => ({
     id,
     runId: '20261127-150000-abcd',
@@ -413,122 +428,13 @@ describe('PlanCard: the farming loop', () => {
     reason: null,
     at: '2026-11-27T15:00:00.000Z',
     villageId: 377,
-    attack: PLAN.attacks[0]!,
+    attack: RAID,
     confirmation: { playerId: 0, durationSeconds: 2160, morale: 100, strength: 100 },
     commandId: 9001,
     arrivesAt: '2026-11-27T15:36:00.000Z',
     returnsAt: '2026-11-27T16:12:00.000Z',
     report: null,
     ...details,
-  });
-
-  it('is off until turned on, and starts a dry run at once', async () => {
-    const waiting: FarmStatus = {
-      ...OFF,
-      mode: 'dry',
-      state: 'waiting',
-      nextAt: '2026-11-27T15:00:01.000Z',
-      nextReason: { key: 'farm.nextReason.start' },
-    };
-    const calls = show(planned(PLAN), {
-      'PUT /api/game/pl236/farming': { body: farmingOf(waiting) },
-    });
-
-    expect(await screen.findByText('Farmienie jest wyłączone.')).toBeInTheDocument();
-    const modes = screen.getByRole('group', { name: 'Tryb farmienia' });
-    expect(within(modes).getByRole('button', { name: 'Wyłączone' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await userEvent.click(within(modes).getByRole('button', { name: 'Próba' }));
-
-    expect(calls).toContainEqual({
-      method: 'PUT',
-      path: '/api/game/pl236/farming',
-      body: { username: 'Gracz_1', mode: 'dry' },
-    });
-    expect(
-      await screen.findByText(/^Następne sprawdzenie o \d{2}:00:01: pierwsze sprawdzenie\.$/),
-    ).toBeInTheDocument();
-  });
-
-  it('asks once more before Druid starts sending attacks itself', async () => {
-    const calls = show(planned(PLAN), {
-      'PUT /api/game/pl236/farming': {
-        body: farmingOf({ ...OFF, mode: 'live', state: 'waiting' }),
-      },
-    });
-    const live = await screen.findByRole('button', { name: 'Wysyłanie' });
-
-    await userEvent.click(live);
-    const question = screen.getByRole('alertdialog', { name: 'Włącz wysyłanie' });
-    expect(question).toHaveTextContent(
-      'Druid zacznie sam wysyłać ataki z konta Gracz_1 w świecie Świat 236',
-    );
-    await userEvent.click(within(question).getByRole('button', { name: 'Anuluj' }));
-    expect(calls.some((call) => call.method === 'PUT')).toBe(false);
-
-    await userEvent.click(live);
-    await userEvent.click(screen.getByRole('button', { name: 'Włącz wysyłanie' }));
-    await waitFor(() =>
-      expect(calls).toContainEqual({
-        method: 'PUT',
-        path: '/api/game/pl236/farming',
-        body: { username: 'Gracz_1', mode: 'live' },
-      }),
-    );
-  });
-
-  it('pauses the loop without cutting short what Druid is doing, and resumes it', async () => {
-    const live: FarmStatus = { ...OFF, mode: 'live', state: 'running' };
-    const calls = show(
-      planned(PLAN),
-      {
-        'PUT /api/game/pl236/farming': (body: unknown) => {
-          const paused = (body as { paused: boolean }).paused;
-          return {
-            body: farmingOf({ ...live, paused, state: paused ? 'running' : 'waiting' }),
-          };
-        },
-      },
-      farmingOf(live),
-    );
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Wstrzymaj' }));
-
-    expect(calls).toContainEqual({
-      method: 'PUT',
-      path: '/api/game/pl236/farming',
-      body: { username: 'Gracz_1', paused: true },
-    });
-    expect(
-      await screen.findByText('Wstrzymywanie: Druid kończy bieżący atak…'),
-    ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Wznów' }));
-    await waitFor(() =>
-      expect(calls).toContainEqual({
-        method: 'PUT',
-        path: '/api/game/pl236/farming',
-        body: { username: 'Gracz_1', paused: false },
-      }),
-    );
-  });
-
-  it('says when the loop is paused, and where to play meanwhile', async () => {
-    show(planned(PLAN), {}, farmingOf({ ...OFF, mode: 'live', paused: true, state: 'paused' }));
-
-    expect(await screen.findByText(/^Farmienie wstrzymane\./)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Wznów' })).toBeInTheDocument();
-    expect(screen.getByText(/^Druid pracuje w pierwszej karcie swojego okna/)).toBeInTheDocument();
-  });
-
-  it('says why the loop turned itself off', async () => {
-    show(planned(PLAN), {}, farmingOf({ ...OFF, error: { key: 'errors.farmBotCheck' } }));
-
-    expect(await screen.findByText(/^Farmienie wyłączyło się: Gra poprosiła/)).toHaveAttribute(
-      'role',
-      'alert',
-    );
   });
 
   it('sums up the last cycle; why it decided what it did stays in its log', async () => {
@@ -543,11 +449,16 @@ describe('PlanCard: the farming loop', () => {
     };
     show(planned(PLAN), {}, farmingOf({ ...OFF, mode: 'live', state: 'running', lastCycle }));
 
-    expect(await screen.findByText('Druid właśnie sprawdza grę…')).toBeInTheDocument();
     expect(
-      screen.getByText(/^Ostatnie sprawdzenie o \d{2}:00:30: wysłane ataki: 3, pominięte: 1\.$/),
+      await screen.findByText(
+        /^Ostatnie sprawdzenie o \d{2}:00:30: wysłane ataki: 3, pominięte: 1\.$/,
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    // Where to play meanwhile.
+    expect(infoAbout('Farmienie automatyczne')).toHaveTextContent(
+      'w karcie Druida tylko przy wyłączonym farmieniu',
+    );
   });
 
   it('lists the latest attacks, and what each brought back once its report came', async () => {
@@ -562,10 +473,10 @@ describe('PlanCard: the farming loop', () => {
         attempt(2, { outcome: 'dry', commandId: null }),
         attempt(1, { outcome: 'skipped', reason: { key: 'farm.reason.ownerChanged' } }),
         attempt(6, {
-          attack: PLAN.attacks[1]!,
+          attack: SCOUTING,
           report: { id: 501, at: '2026-11-27T15:25:12.000Z', carried: 0, capacity: 0, lost: {} },
         }),
-        attempt(5, { attack: PLAN.attacks[1]! }),
+        attempt(5, { attack: SCOUTING }),
       ]),
     );
 
@@ -575,7 +486,7 @@ describe('PlanCard: the farming loop', () => {
     const [, brought, onTheWay, tried, skipped, scoutBack, scoutOut] =
       within(table).getAllByRole('row');
     expect(brought).toHaveTextContent('Wioska barbarzyńska (481|540)');
-    expect(brought).toHaveTextContent('Zwiadowca 1, Lekki kawalerzysta 2');
+    expect(brought).toHaveTextContent('Lekki kawalerzysta 4');
     expect(brought).toHaveTextContent('wysłany: przyniósł 98 z 160 (spodziewano się 114)');
     expect(onTheWay).toHaveTextContent('wysłany: spodziewany łup 114 · w drodze');
     expect(tried).toHaveTextContent('próba, niewysłany: spodziewany łup 114');

@@ -15,6 +15,7 @@ import { AccountStore } from './storage/account-store';
 import { dataPaths } from './storage/paths';
 import { GameIcons } from './storage/game-icons';
 import { RunStore } from './storage/run-store';
+import { SelectionStore } from './storage/selection-store';
 import { SettingsStore } from './storage/settings-store';
 import { APP_VERSION } from './version';
 
@@ -53,8 +54,12 @@ export interface AppOptions {
     botCheckWaitMs?: number;
     attention?: (profileDir: string) => void;
   };
-  /** The farming loops. Tests shorten their delays, or leave them for the test to start. */
-  farm?: { delays?: Partial<typeof FARM_DELAYS>; manual?: boolean };
+  /**
+   * The farming loops, which start off. Development picks up the ones that were on after a
+   * restart for a change to the code (`resume`, see dev.ts). Tests shorten their delays, or
+   * leave them for the test to start.
+   */
+  farm?: { delays?: Partial<typeof FARM_DELAYS>; manual?: boolean; resume?: boolean };
 }
 
 export interface RunningApp {
@@ -128,6 +133,7 @@ export async function startApp(options: AppOptions): Promise<RunningApp> {
     mirror,
     games,
     farm,
+    selection: new SelectionStore(paths.selectionFile),
     icons,
     addAccount: () =>
       addAccountTask({ accounts, windows, siteUrl: options.siteUrl, launch: options.launch }),
@@ -141,7 +147,7 @@ export async function startApp(options: AppOptions): Promise<RunningApp> {
   const { server, port } = await listen(app, host, options.port ?? 4000);
   appUrl = options.uiUrl ?? `http://${host}:${port}/`;
   if (!options.map?.manual) mirror.start();
-  if (!options.farm?.manual) await farm.start();
+  if (!options.farm?.manual) await farm.start({ resume: options.farm?.resume });
 
   let closing: Promise<void> | undefined;
   return {

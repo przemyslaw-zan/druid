@@ -83,7 +83,7 @@ function plan({
   reports = [],
   commands = [],
   settings = defaultSettings().farming,
-  regular = new Set<number>(),
+  changed = [],
   farmedReach = 0,
   scoutsOut = 0,
   relics = null,
@@ -99,7 +99,8 @@ function plan({
   reports?: Report[];
   commands?: Command[];
   settings?: FarmingSettings;
-  regular?: ReadonlySet<number>;
+  /** Villages whose points changed since a scout last saw their buildings. */
+  changed?: number[];
   farmedReach?: number;
   scoutsOut?: number;
   relics?: RelicHunt | null;
@@ -109,6 +110,12 @@ function plan({
   playerAttack?: number;
 }) {
   const model = buildFarmModel({ config: CONFIG, reports, commands });
+  // The map's points when a scout saw the buildings: as now, unless they changed since.
+  const seenPoints = new Map<number, number>();
+  for (const target of villages) {
+    if (model.histories.get(target.id)?.buildings === undefined) continue;
+    seenPoints.set(target.id, changed.includes(target.id) ? target.points - 1 : target.points);
+  }
   return farmPlan({
     now: NOW,
     config: CONFIG,
@@ -120,7 +127,7 @@ function plan({
     away,
     faith,
     villages,
-    regular,
+    seenPoints,
     farmedReach,
     scoutsOut,
     relics,
@@ -143,7 +150,7 @@ function walled(target: MapVillage, wall: number): Report {
 }
 
 describe('farmPlan', () => {
-  it('sizes an attack on a known village to what it is expected to hold, and adds a scout', () => {
+  it('sizes an attack on a known village to what it is expected to hold, without a scout', () => {
     const near = village(1, 2);
 
     const { attacks } = plan({
@@ -161,7 +168,8 @@ describe('farmPlan', () => {
         village: { id: 1, name: 'Wioska 1', x: 502, y: 500 },
         firstVisit: false,
         expected: 149,
-        units: { light: 2, spy: 1 },
+        // The scout at home stays: none goes with a raid, and this village needs no look.
+        units: { light: 2 },
         capacity: 160,
         arrivesAt: '2026-11-27T15:20:00.000Z',
         returnsAt: '2026-11-27T15:40:00.000Z',
@@ -169,57 +177,18 @@ describe('farmPlan', () => {
     ]);
   });
 
-  it('raids a village it knows nothing about for what a first attack usually brings', () => {
+  it('scouts a village no scout has seen, and raids it only once one has', () => {
     const unknown = village(2, 3);
 
     const result = plan({ villages: [unknown], home: { light: 10, spy: 2 } });
 
-    // With no first attacks measured yet, that is 325, which five lekkich carry. The raid
-    // brings the news, with a scout, so no lone scout goes too.
-    expect(result.attacks).toEqual([
-      expect.objectContaining({
-        group: 'fast',
-        village: expect.objectContaining({ id: 2 }) as unknown,
-        firstVisit: true,
-        wall: 0,
-        expected: 325,
-        units: { light: 5, spy: 1 },
-      }),
-    ]);
-    expect(result.attacks[0]?.kind).toBeUndefined();
-    expect(result.frontier).toEqual({ farmed: 0, reach: 3, villages: 1, due: 0, scoutsOut: 0 });
-  });
-
-  it('raids a close village it has never seen before a far one with old news', () => {
-    const neverSeen = village(1, 8);
-    const far = village(2, 20);
-
-    const { attacks, ranking } = plan({
-      villages: [far, neverSeen],
-      home: { light: 5 },
-      // Two days old: trusted next to nothing, so worth about what a first attack brings.
-      reports: [emptiedAgo(far, 48 * 60)],
-    });
-
-    expect(ranking.fast.map((ranked) => [ranked.village.id, ranked.firstVisit])).toEqual([
-      [1, true],
-      [2, false],
-    ]);
-    expect(attacks.map((attack) => attack.village.id)).toEqual([1]);
-  });
-
-  it('scouts a village it knows nothing about, alone, while no raid can go', () => {
-    const unknown = village(2, 3);
-
-    const result = plan({ villages: [unknown], home: { spy: 2 } });
-
-    // Within the frontier: the villages farmed regularly (none yet) and 3 squares beyond. A
-    // zwiadowca takes 9 minutes a square: there in 27 minutes, back in 54.
+    // A zwiadowca takes 9 minutes a square: there in 27 minutes, back in 54.
     expect(result.attacks).toEqual([
       expect.objectContaining({
         kind: 'scout',
         village: expect.objectContaining({ id: 2 }) as unknown,
         firstVisit: true,
+        buildingsKnown: false,
         expected: 0,
         units: { spy: 1 },
         arrivesAt: '2026-11-27T15:27:00.000Z',
@@ -227,53 +196,86 @@ describe('farmPlan', () => {
       }),
     ]);
     expect(result.ranking.fast).toEqual([]);
-    expect(result.frontier).toEqual({ farmed: 0, reach: 3, villages: 1, due: 1, scoutsOut: 0 });
+    // Before any village is farmed regularly, scouting reaches the nearest target, and the
+    // scouting width (1 square) beyond.
+    expect(result.scouting).toEqual({ farmed: 0, reach: 4, villages: 1, due: 1, scoutsOut: 0 });
   });
 
-  it('sends frontier scouts to never-seen villages first, nearest first, up to their share', () => {
-    const [near, farther, stale, fresh, beyond] = [
-      village(1, 1),
-      village(2, 3),
-      village(3, 2),
-      village(4, 2),
-      village(5, 5),
-    ];
-    const villages = [beyond, fresh, stale, farther, near];
-    // Heard of 30 hours ago, and an hour ago: only the first is due another look.
-    const reports = [emptiedAgo(stale, 30 * 60), emptiedAgo(fresh, 60)];
-    const settings = { ...defaultSettings().farming, frontierScouts: 2 };
+  it('holds raids on a village whose points changed until its scout has reported', () => {
+    const changed = village(1, 2);
+    const steady = village(2, 3);
+    const reports = [emptiedAgo(changed, 120), emptiedAgo(steady, 120)];
 
-    const result = plan({ villages, home: { spy: 3 }, reports, settings });
-
-    expect(result.attacks.map((attack) => [attack.kind, attack.village.id])).toEqual([
-      ['scout', 1],
-      ['scout', 2],
-    ]);
-    expect(result.frontier).toMatchObject({ reach: 3, villages: 4, due: 3 });
-    // One already out leaves one more for frontier duty.
-    const later = plan({ villages, home: { spy: 3 }, reports, settings, scoutsOut: 1 });
-    expect(later.attacks.map((attack) => attack.village.id)).toEqual([1]);
-  });
-
-  it('reaches as far as the villages farmed regularly, and the frontier beyond', () => {
-    const [farmed, within, outside] = [village(1, 6), village(2, 8), village(3, 10)];
-
+    // A building added, or knocked down: whatever it is, it could be a wall.
     const result = plan({
-      villages: [farmed, within, outside],
-      home: { spy: 4 },
-      regular: new Set([farmed.id]),
-      farmedReach: 6,
+      villages: [changed, steady],
+      home: { light: 10, spy: 1 },
+      reports,
+      changed: [changed.id],
     });
 
-    expect(result.attacks.map((attack) => attack.village.id)).toEqual([2]);
-    expect(result.frontier).toEqual({ farmed: 6, reach: 9, villages: 1, due: 1, scoutsOut: 0 });
+    expect(result.attacks.map((attack) => [attack.kind ?? 'raid', attack.village.id])).toEqual([
+      ['scout', 1],
+      ['raid', 2],
+    ]);
+    expect(result.ranking.fast.map((ranked) => ranked.village.id)).toEqual([2]);
+    // With its scout on the way, no second one goes, and still no raid.
+    const waiting = plan({
+      villages: [changed, steady],
+      home: { light: 10, spy: 1 },
+      reports,
+      changed: [changed.id],
+      commands: [attack(changed, 10, { spy: 1 })],
+    });
+    expect(waiting.attacks.map((attack) => [attack.kind ?? 'raid', attack.village.id])).toEqual([
+      ['raid', 2],
+    ]);
+    expect(waiting.scouting).toMatchObject({ due: 1 });
   });
 
-  it('takes a village its reports say nothing of what it holds for one never visited', () => {
+  it('scouts the targets waiting for a look nearest first, whatever raids would do', () => {
+    const [near, changed, farther, fresh, beyond] = [
+      village(1, 1),
+      village(3, 2),
+      village(2, 3),
+      village(4, 2),
+      village(5, 6),
+    ];
+    const villages = [beyond, fresh, farther, changed, near];
+    // Seen by a scout: one since changed, one not. The other two never seen.
+    const reports = [emptiedAgo(changed, 60), emptiedAgo(fresh, 60)];
+
+    const two = plan({ villages, home: { spy: 2 }, reports, changed: [3], farmedReach: 4 });
+    const all = plan({ villages, home: { spy: 9 }, reports, changed: [3], farmedReach: 4 });
+
+    expect(two.attacks.map((attack) => attack.village.id)).toEqual([1, 3]);
+    expect(all.attacks.map((attack) => attack.village.id)).toEqual([1, 3, 2]);
+    // 4 squares farmed regularly and 1 beyond: the one at 6 squares is out of reach.
+    expect(all.scouting).toEqual({ farmed: 4, reach: 5, villages: 4, due: 3, scoutsOut: 0 });
+  });
+
+  it('reaches the scouting width beyond the villages farmed regularly, those included', () => {
+    const [farmed, within, outside] = [village(1, 6), village(2, 7), village(3, 8)];
+    const villages = [farmed, within, outside];
+
+    const result = plan({ villages, home: { spy: 4 }, farmedReach: 6 });
+    const wider = plan({
+      villages,
+      home: { spy: 4 },
+      farmedReach: 6,
+      settings: { ...defaultSettings().farming, scoutingWidth: 2 },
+    });
+
+    expect(result.attacks.map((attack) => attack.village.id)).toEqual([1, 2]);
+    expect(result.scouting).toEqual({ farmed: 6, reach: 7, villages: 2, due: 2, scoutsOut: 0 });
+    expect(wider.attacks.map((attack) => attack.village.id)).toEqual([1, 2, 3]);
+  });
+
+  it('scouts a village raided without a scout before raiding it again', () => {
     const full = village(1, 2);
     const known = village(2, 1);
     const reports = [
-      // The army came back full, without a scout: there was at least that much, but how much?
+      // The army came back full, without a scout: its buildings were never seen.
       emptiedAgo(full, 60, {
         spy: null,
         loot: { resources: { wood: 200, stone: 100, iron: 100 }, carried: 400, capacity: 400 },
@@ -281,78 +283,13 @@ describe('farmPlan', () => {
       emptiedAgo(known, 120),
     ];
 
-    const raids = plan({ villages: [known, full], home: { light: 10, spy: 1 }, reports });
-    const scoutsOnly = plan({ villages: [known, full], home: { spy: 1 }, reports });
+    const result = plan({ villages: [known, full], home: { light: 10, spy: 1 }, reports });
 
-    // Worth what a first attack usually brings, and first for the scout: no scout has seen
-    // its buildings.
-    expect(raids.attacks.map((attack) => [attack.village.id, attack.units.spy ?? 0])).toEqual([
-      [1, 1],
-      [2, 0],
-    ]);
-    expect(raids.attacks[0]).toMatchObject({ firstVisit: false, expected: 325 });
-    // With no raid to go, frontier duty looks at it first.
-    expect(scoutsOnly.attacks.map((attack) => [attack.kind, attack.village.id])).toEqual([
+    expect(result.attacks.map((attack) => [attack.kind ?? 'raid', attack.village.id])).toEqual([
       ['scout', 1],
+      ['raid', 2],
     ]);
-  });
-
-  it('sends no lone scout where a raid goes: the raid brings the news, the scout with it', () => {
-    const stale = village(1, 2);
-
-    const result = plan({
-      villages: [stale],
-      home: { light: 10, spy: 2 },
-      reports: [emptiedAgo(stale, 30 * 60)],
-    });
-
-    expect(result.attacks).toEqual([
-      expect.objectContaining({
-        group: 'fast',
-        units: expect.objectContaining({ spy: 1 }) as unknown,
-      }),
-    ]);
-    expect(result.attacks[0]?.kind).toBeUndefined();
-    expect(result.frontier).toMatchObject({ villages: 1, due: 0 });
-  });
-
-  it('sends the scouts left after frontier duty with raids on villages seen longest ago', () => {
-    const [seenLongAgo, seenLately] = [village(1, 1), village(2, 2)];
-
-    const result = plan({
-      villages: [seenLongAgo, seenLately],
-      home: { light: 20, spy: 1 },
-      reports: [
-        // A scout saw its buildings 20 hours ago; the raid an hour ago went without one.
-        emptiedAgo(seenLongAgo, 20 * 60),
-        emptiedAgo(seenLongAgo, 60, { spy: null }),
-        emptiedAgo(seenLately, 120),
-      ],
-    });
-
-    // The village seen lately is the better raid, but the other's buildings are older news.
-    expect(result.attacks.map((attack) => [attack.village.id, attack.units.spy ?? 0])).toEqual([
-      [2, 0],
-      [1, 1],
-    ]);
-  });
-
-  it('gives a scout to a village never visited before a known one no scout has seen', () => {
-    const raidedBlind = village(1, 1);
-    const neverSeen = village(2, 5);
-
-    const { attacks } = plan({
-      villages: [raidedBlind, neverSeen],
-      home: { light: 20, spy: 1 },
-      // Raided without a scout, and without losses: its wall can't be much.
-      reports: [emptiedAgo(raidedBlind, 120, { spy: null })],
-    });
-
-    // The known village is the better raid; the scout goes to the one never visited.
-    expect(attacks.map((attack) => [attack.village.id, attack.units.spy ?? 0])).toEqual([
-      [1, 0],
-      [2, 1],
-    ]);
+    expect(result.attacks[0]).toMatchObject({ firstVisit: false, buildingsKnown: false });
   });
 
   it('lets the infantry pick first, so the cavalry goes farther and the infantry is back sooner', () => {
@@ -468,7 +405,7 @@ describe('farmPlan', () => {
 
     // The village's load needs fewer, but pikinierzy left home without miecznicy could never
     // go: with them, the attack still wins without losses at the worst luck.
-    expect(attacks.map((planned) => planned.units)).toEqual([{ spear: 9, sword: 4, spy: 1 }]);
+    expect(attacks.map((planned) => planned.units)).toEqual([{ spear: 9, sword: 4 }]);
   });
 
   it('sends along every pikinier the miecznicy left at home make strong enough to go', () => {
@@ -505,8 +442,8 @@ describe('farmPlan', () => {
     // Pikinierzy alone would need 76 to lose none even to an empty village at −25% luck,
     // so miecznicy go too, and set the pace: 22 minutes a square.
     expect(attacks.map(({ village, units, arrivesAt }) => [village.id, units, arrivesAt])).toEqual([
-      [2, { spear: 13, sword: 5, spy: 1 }, '2026-11-27T16:06:00.000Z'],
-      [1, { spear: 1, sword: 5, spy: 1 }, '2026-11-27T15:44:00.000Z'],
+      [2, { spear: 13, sword: 5 }, '2026-11-27T16:06:00.000Z'],
+      [1, { spear: 1, sword: 5 }, '2026-11-27T15:44:00.000Z'],
     ]);
   });
 
@@ -551,19 +488,6 @@ describe('farmPlan', () => {
     expect(result.attacks).toEqual([]);
   });
 
-  it('sends attacks without a scout once none are home', () => {
-    const one = village(1, 2);
-    const two = village(2, 3);
-
-    const { attacks } = plan({
-      villages: [one, two],
-      home: { light: 20, spy: 1 },
-      reports: [emptiedAgo(one, 120), emptiedAgo(two, 120)],
-    });
-
-    expect(attacks.map((planned) => planned.units.spy ?? 0)).toEqual([1, 0]);
-  });
-
   it('leaves out villages with losses, defenders or a wall higher than known, and its own', () => {
     const lost = village(1, 3);
     const defended = village(2, 1);
@@ -586,18 +510,6 @@ describe('farmPlan', () => {
       [1, 'losses'],
     ]);
     expect(result.attacks).toEqual([]);
-    expect(result.ranking.fast).toEqual([]);
-  });
-
-  it('waits for the report of a first attack already on its way', () => {
-    const unknown = village(1, 2);
-
-    const result = plan({
-      villages: [unknown],
-      home: { light: 10 },
-      commands: [attack(unknown, 15, { light: 5 })],
-    });
-
     expect(result.ranking.fast).toEqual([]);
   });
 
@@ -696,53 +608,21 @@ describe('farmPlan', () => {
     expect(ranking.slow[0]?.estimate).toBe(Math.round(grown));
   });
 
-  it('assumes no wall where scouts have seen none in any barbarian village, so infantry can go', () => {
-    // Raided before without a scout: what it held is known, its buildings aren't.
+  it('sends no raid where no scout has seen the buildings, whatever earlier raids found', () => {
+    // Raided before without a scout, and without losses: what it held is known, its wall
+    // isn't, and nothing is assumed of it.
     const unseen = village(1, 3);
-    const reports = [emptiedAgo(unseen, 120, { spy: null })];
 
-    const slowOnly = plan({ villages: [unseen], home: { spear: 20, sword: 10 }, reports });
-    const horsesOnly = plan({ villages: [unseen], home: { light: 5 }, reports });
-
-    expect(slowOnly.attacks).toEqual([
-      expect.objectContaining({ group: 'slow', wall: 0, buildingsKnown: false }),
-    ]);
-    expect(horsesOnly.attacks).toEqual([
-      expect.objectContaining({ group: 'fast', wall: 0, buildingsKnown: false }),
-    ]);
-  });
-
-  it('assumes the highest wall seen in a barbarian village where no scout saw the buildings', () => {
-    const [none, nothing, walledOne] = [village(1, 1), village(2, 2), village(3, 3)];
-    const players = village(5, 2, 9);
-    const unseen = village(4, 4);
-    const neverSeen = village(6, 3);
-
-    const { ranking } = plan({
-      villages: [none, nothing, walledOne, unseen, neverSeen],
-      home: {},
-      away: { light: 40 },
-      reports: [
-        walled(none, 0),
-        walled(nothing, 0),
-        walled(walledOne, 2),
-        walled(players, 3),
-        emptiedAgo(unseen, 120, { spy: null }),
-      ],
+    const result = plan({
+      villages: [unseen],
+      home: { spear: 20, sword: 10, light: 5 },
+      reports: [emptiedAgo(unseen, 120, { spy: null })],
     });
 
-    // One barbarian village has built wall 2, so any of them may have; a player's wall 3
-    // says nothing about them. Wall 2 takes 32 lekkich at the worst luck; there are 40.
-    expect(ranking.fast.find((ranked) => ranked.village.id === 4)).toMatchObject({
-      wall: 2,
-      buildingsKnown: false,
-    });
-    // A village never seen at all too.
-    expect(ranking.fast.find((ranked) => ranked.village.id === 6)).toMatchObject({
-      firstVisit: true,
-      wall: 2,
-      buildingsKnown: false,
-    });
+    expect(result.attacks).toEqual([]);
+    expect(result.ranking.slow).toEqual([]);
+    expect(result.ranking.fast).toEqual([]);
+    expect(result.scouting).toMatchObject({ due: 1 });
   });
 
   it('keeps farming a village where a wall its scouts saw the first time cost units, sized to it', () => {
@@ -766,46 +646,7 @@ describe('farmPlan', () => {
     // The infantry can't beat wall 1 without losses; four lekkich can.
     expect(result.excluded).toEqual([]);
     expect(result.attacks).toEqual([
-      expect.objectContaining({ group: 'fast', wall: 1, units: { light: 4, spy: 1 } }),
-    ]);
-  });
-
-  it('assumes the same wall in a barbarian village of any size, and at least 1 in a player’s', () => {
-    const big = { ...village(1, 3), points: 900 };
-    const players = village(2, 3, 9);
-    const reports = [emptiedAgo(big, 120, { spy: null }), emptiedAgo(players, 120, { spy: null })];
-
-    const slowOnly = plan({ villages: [big, players], home: { spear: 20, sword: 10 }, reports });
-    const horsesOnly = plan({ villages: [players], home: { light: 5 }, reports });
-
-    // Its points say nothing about its wall: like every barbarian village seen, none. Ten
-    // pikinierów and five mieczników would lose six of them to a player's wall 1.
-    expect(slowOnly.attacks).toEqual([
-      expect.objectContaining({ village: expect.objectContaining({ id: 1 }) as unknown, wall: 0 }),
-    ]);
-    expect(slowOnly.ranking.slow.map((ranked) => ranked.village.id)).toEqual([1]);
-    expect(horsesOnly.attacks).toEqual([
-      expect.objectContaining({ wall: 1, buildingsKnown: false }),
-    ]);
-  });
-
-  it('assumes the highest barbarian wall too where attacks went without a scout', () => {
-    const target = village(1, 2);
-
-    const { attacks } = plan({
-      villages: [target],
-      home: { light: 10 },
-      reports: [emptiedAgo(target, 120, { spy: null })],
-    });
-
-    // Three lekkich carry what it holds, and wall 0 needs no more.
-    expect(attacks).toEqual([
-      expect.objectContaining({
-        firstVisit: false,
-        wall: 0,
-        buildingsKnown: false,
-        units: { light: 3 },
-      }),
+      expect.objectContaining({ group: 'fast', wall: 1, units: { light: 4 } }),
     ]);
   });
 
@@ -813,7 +654,14 @@ describe('farmPlan', () => {
     const villages = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => village(id, id));
     const reports = villages.map((target) => emptiedAgo(target, 120));
     // 5% of a village of 746 is 38.
-    const HUNT: RelicHunt = { found: 0, limit: 2, population: 746, needed: 38, onTheWay: false };
+    const HUNT: RelicHunt = {
+      found: 0,
+      limit: 2,
+      population: 746,
+      needed: 38,
+      onTheWay: false,
+      tries: { count: 2, sinceFind: false },
+    };
     const relicAttacks = (result: ReturnType<typeof plan>) =>
       result.attacks.filter((attack) => attack.relic);
 
@@ -959,7 +807,6 @@ describe('farmPlan', () => {
       firstVisitHaul: 325,
       firstVisits: 0,
       extraHours: 1,
-      unscoutedWall: { barbarian: 0, players: 1 },
     });
   });
 });
@@ -1048,7 +895,7 @@ describe('regularRaids', () => {
     };
   }
 
-  it('finds the villages raided at least twice, how far the farthest is, and the scouts out', () => {
+  it('finds how far the farthest village raided at least twice is, and the scouts out', () => {
     const [near, far, once, looked] = [village(1, 2), village(2, 7), village(3, 9), village(4, 12)];
 
     const found = regularRaids(
@@ -1067,7 +914,7 @@ describe('regularRaids', () => {
     );
 
     // One scout is still out; the other came back ten minutes ago.
-    expect(found).toEqual({ regular: new Set([1, 2]), farmedReach: 7, scoutsOut: 1 });
+    expect(found).toEqual({ farmedReach: 7, scoutsOut: 1 });
   });
 
   it('counts every scout a run to a player’s village took', () => {
@@ -1078,7 +925,7 @@ describe('regularRaids', () => {
     expect(found.scoutsOut).toBe(3);
   });
 
-  it('starts the frontier at home before anything is farmed regularly', () => {
-    expect(regularRaids([], NOW)).toEqual({ regular: new Set(), farmedReach: 0, scoutsOut: 0 });
+  it('reaches nowhere before anything is farmed regularly', () => {
+    expect(regularRaids([], NOW)).toEqual({ farmedReach: 0, scoutsOut: 0 });
   });
 });

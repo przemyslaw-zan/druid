@@ -13,7 +13,7 @@ import { limitCount } from '@druid/shared';
 import type { MapStore } from '../map/map-store';
 import type { GameStore } from './game-store';
 import { estimatedMorale, outOfRange, smallestPlayerAttack } from './players';
-import { relicHunt } from './relics';
+import { relicHunt, relicTriesToday } from './relics';
 import { polishDay } from '../util/polish-time';
 import {
   buildFarmModel,
@@ -118,12 +118,21 @@ export function farmSituation({
     morale.set(playerId, shown.get(playerId) ?? estimate);
   }
   const out = new Set(barred.map((player) => player.playerId));
+  const model = buildFarmModel({ config, reports, commands: allCommands });
+  // Each village's points on the map when a scout last saw its buildings.
+  const seenPoints = new Map<number, number>();
+  for (const [villageId, history] of model.histories) {
+    if (history.buildingsAt === undefined) continue;
+    const seen = map.pointsAt(villageId, history.buildingsAt);
+    if (seen !== undefined) seenPoints.set(villageId, seen);
+  }
   return {
     inputs: {
       now,
       config,
       settings,
-      model: buildFarmModel({ config, reports, commands: allCommands }),
+      model,
+      seenPoints,
       playerId: read.playerId,
       village: own.village,
       home: units.home,
@@ -147,6 +156,7 @@ export function farmSituation({
               commands,
               config,
               now,
+              tries: relicTriesToday(store, username, now),
             })
           : null,
     },

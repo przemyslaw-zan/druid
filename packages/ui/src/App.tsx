@@ -1,13 +1,13 @@
-import { DEFAULT_LANGUAGE } from '@druid/shared';
-import { useQuery } from '@tanstack/react-query';
+import { DEFAULT_LANGUAGE, type Account, type AccountInWorld } from '@druid/shared';
 import { useEffect, useState, type ReactNode } from 'react';
-import { api } from './api';
+import { errorText } from './api';
 import { AccountsCard } from './components/AccountsCard';
 import { ActivityCard } from './components/ActivityCard';
 import { FarmStatsCard } from './components/FarmStatsCard';
 import { GameCard } from './components/GameCard';
 import { MapCard } from './components/MapCard';
 import { PlanCard } from './components/PlanCard';
+import { SelectionBar } from './components/SelectionBar';
 import { SettingsCard } from './components/SettingsCard';
 import { StatusBadge } from './components/StatusBadge';
 import { StopButton } from './components/StopButton';
@@ -17,6 +17,7 @@ import { mapMemory } from './lib/map-memory';
 import type { Point } from './lib/map';
 import { useLiveRun } from './hooks/useLiveRun';
 import { useBotCheckNotification } from './hooks/useNotifications';
+import { useSelection } from './hooks/useSelection';
 import { useTabTitle } from './hooks/useTabTitle';
 import { useSettings } from './hooks/useSettings';
 import { I18nProvider, useI18n } from './i18n';
@@ -31,13 +32,18 @@ export function App() {
 }
 
 function Layout() {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const live = useLiveRun();
   useTabTitle(live);
   useBotCheckNotification(live.status);
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: api.getAccounts });
+  // The account and world the tabs show, chosen above them.
+  const selection = useSelection();
+  const { current } = selection;
   // Farming is what Druid is for; before there is an account to farm with, adding one.
-  const [tab, choose] = useTab(accounts.data?.length === 0 ? 'accounts' : 'farming');
+  const [tab, choose] = useTab(
+    selection.ready && selection.accounts.length === 0 ? 'accounts' : 'farming',
+  );
   // The village last opened on the map: its tab shows it until another is opened.
   const [village, setVillage] = useState<OpenVillage | null>(villageInAddress);
   useEffect(() => {
@@ -54,18 +60,38 @@ function Layout() {
     setVillage({ world, id });
     choose('village', world, String(id));
   };
+  // The map shows the chosen world: a village elsewhere switches to its world.
   const showOnMap = (world: string, point: Point) => {
     mapMemory.centreOn(world, point);
+    if (current && current.world.id !== world) {
+      const plays = (account: Account) => account.worlds.some((w) => w.id === world);
+      const account = plays(current.account) ? current.account : selection.accounts.find(plays);
+      if (account) selection.select({ username: account.username, world });
+    }
     choose('map');
+  };
+  // The tabs that show the chosen account and world wait for the choice.
+  const chosen = (panel: (shown: AccountInWorld | null) => ReactNode) => {
+    if (selection.error) {
+      return (
+        <p role="alert" className="text-sm text-critical-ink">
+          {errorText(selection.error, i18n)}
+        </p>
+      );
+    }
+    if (!selection.ready) return <p className="text-sm text-ink-2">{t('accounts.loading')}</p>;
+    return panel(current);
   };
 
   // Only the open tab's card is there, so the others fetch nothing meanwhile. The map
   // remembers where it was left (see mapMemory).
   const panels: Record<Tab, ReactNode> = {
-    farming: <PlanCard />,
-    stats: <FarmStatsCard />,
-    troops: <GameCard status={live.status} />,
-    map: <MapCard selected={village} onOpenVillage={openVillage} />,
+    farming: chosen((shown) => <PlanCard current={shown} />),
+    stats: chosen((shown) => <FarmStatsCard current={shown} />),
+    troops: chosen((shown) => <GameCard current={shown} status={live.status} />),
+    map: chosen((shown) => (
+      <MapCard world={shown?.world ?? null} selected={village} onOpenVillage={openVillage} />
+    )),
     village: (
       <VillageCard village={village} onShowOnMap={showOnMap} onOpenMap={() => choose('map')} />
     ),
@@ -106,6 +132,14 @@ function Layout() {
               <StopButton status={live.status} />
             </div>
           </div>
+          {current && (
+            <SelectionBar
+              accounts={selection.accounts}
+              current={current}
+              onSelect={selection.select}
+              saveFailed={selection.saveFailed}
+            />
+          )}
           <Tabs current={tab} onChoose={chooseTab} />
         </div>
       </header>

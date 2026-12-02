@@ -96,7 +96,6 @@ describe('FarmLoop', () => {
 
     expect(loop.status('pl236', 'Gracz_1')).toEqual({
       mode: 'off',
-      paused: false,
       state: 'off',
       nextAt: null,
       nextReason: null,
@@ -186,7 +185,7 @@ describe('FarmLoop', () => {
     expect(stops(games)).toBe(1);
   });
 
-  it('marks, for the stats, when a sending loop stops: paused, off, or Druid closing', async () => {
+  it('marks, for the stats, when a sending loop stops: turned off, or Druid closing', async () => {
     const { loop, games } = await setup();
     // A dry run sends nothing, so it has nothing to mark.
     loop.setMode('pl236', 'Gracz_1', 'dry');
@@ -195,7 +194,7 @@ describe('FarmLoop', () => {
 
     loop.setMode('pl236', 'Gracz_1', 'live');
     await untilStatus(loop, (status) => status.lastCycle !== null);
-    loop.setPaused('pl236', 'Gracz_1', true);
+    loop.setMode('pl236', 'Gracz_1', 'off');
     expect(stops(games)).toBe(1);
     // Stopped already.
     loop.setMode('pl236', 'Gracz_1', 'off');
@@ -241,65 +240,77 @@ describe('FarmLoop', () => {
     expect(cycles()).toBe(1);
   });
 
-  it('picks up a loop that was on when Druid last stopped, unless it was paused', async () => {
+  it('turns off, at each launch, the loops that were on, keeping what they last did', async () => {
     const { loop, games, cycles } = await setup();
     const store = games.store('pl236');
-    store.saveFarmLoop('Gracz_1', { mode: 'dry', paused: true, error: null, lastCycle: null });
+    const lastCycle = {
+      runId: '20261201-170000-abcd',
+      mode: 'live' as const,
+      endedAt: '2026-12-01T16:00:00.000Z',
+      outcome: 'completed' as const,
+      sent: 3,
+      tried: 0,
+      skipped: 0,
+    };
+    store.saveFarmLoop('Gracz_1', { mode: 'live', error: null, lastCycle });
+
     await loop.start();
-    expect(loop.status('pl236', 'Gracz_1')).toMatchObject({ state: 'paused', nextAt: null });
 
-    store.saveFarmLoop('Gracz_1', { mode: 'dry', paused: false, error: null, lastCycle: null });
-    await loop.start();
-
-    await untilStatus(loop, (status) => status.lastCycle !== null);
-    expect(cycles()).toBe(1);
-  });
-
-  it('starts no cycle while paused, and one at once when resumed', async () => {
-    const { loop, cycles } = await setup();
-    loop.setMode('pl236', 'Gracz_1', 'live');
-    await untilStatus(loop, (status) => status.lastCycle !== null);
-
-    expect(loop.setPaused('pl236', 'Gracz_1', true)).toMatchObject({
-      mode: 'live',
-      paused: true,
-      state: 'paused',
+    expect(loop.status('pl236', 'Gracz_1')).toMatchObject({
+      mode: 'off',
+      state: 'off',
       nextAt: null,
+      lastCycle,
     });
-    expect(cycles()).toBe(1);
-
-    expect(loop.setPaused('pl236', 'Gracz_1', false)).toMatchObject({
-      paused: false,
-      state: 'waiting',
-      nextReason: { key: 'farm.nextReason.resumed' },
-    });
-    await untilStatus(loop, () => cycles() === 2);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(cycles()).toBe(0);
   });
 
-  it('lets a cycle in progress see the pause, and starts none after it', async () => {
+  it('picks them up again after a restart in development', async () => {
+    const { loop, games, cycles } = await setup();
+    games.store('pl236').saveFarmLoop('Gracz_1', { mode: 'dry', error: null, lastCycle: null });
+
+    await loop.start({ resume: true });
+
+    await untilStatus(loop, (status) => status.lastCycle !== null);
+    expect(cycles()).toBe(1);
+    expect(loop.status('pl236', 'Gracz_1').mode).toBe('dry');
+  });
+
+  it('lets a cycle in progress see it turned off, and starts none after it', async () => {
     let finish = () => {};
-    const seen: boolean[] = [];
+    const seen: string[] = [];
     const { loop, cycles } = await setup((hooks) => async () => {
       await new Promise<void>((resolve) => (finish = resolve));
-      seen.push(hooks.paused());
+      seen.push(hooks.mode());
       hooks.done(result({ next: { at: new Date(Date.now()), reason: 'heartbeat' } }));
     });
     loop.setMode('pl236', 'Gracz_1', 'live');
     await untilStatus(loop, (status) => status.state === 'running');
 
-    loop.setPaused('pl236', 'Gracz_1', true);
+    // The cycle isn't cut short: it stops before its next attack.
+    expect(loop.setMode('pl236', 'Gracz_1', 'off')).toMatchObject({ state: 'running' });
     finish();
 
-    await untilStatus(loop, (status) => status.state === 'paused');
-    expect(seen).toEqual([true]);
+    await untilStatus(loop, (status) => status.state === 'off' && status.lastCycle !== null);
+    expect(seen).toEqual(['off']);
     expect(cycles()).toBe(1);
   });
 
-  it('ends a pause when the loop is turned off or on again', async () => {
-    const { loop } = await setup();
-    loop.setMode('pl236', 'Gracz_1', 'dry');
-    loop.setPaused('pl236', 'Gracz_1', true);
+  it('tells a cycle in progress when Druid is closing', async () => {
+    let finish = () => {};
+    const seen: boolean[] = [];
+    const { loop } = await setup((hooks) => async () => {
+      seen.push(hooks.closing());
+      await new Promise<void>((resolve) => (finish = resolve));
+      seen.push(hooks.closing());
+    });
+    loop.setMode('pl236', 'Gracz_1', 'live');
+    await untilStatus(loop, (status) => status.state === 'running');
 
-    expect(loop.setMode('pl236', 'Gracz_1', 'off')).toMatchObject({ paused: false, state: 'off' });
+    loop.close();
+    finish();
+
+    await expect.poll(() => seen).toEqual([false, true]);
   });
 });

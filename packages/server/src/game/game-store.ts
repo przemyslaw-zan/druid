@@ -138,12 +138,32 @@ const MIGRATIONS = [
     read_at INTEGER NOT NULL
   );
   `,
+  `
+  -- Each village's population as Druid read it, a row whenever it changed: a battle has a
+  -- chance at a relic when at least 5% of it fought.
+  CREATE TABLE populations (
+    village_id INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    population INTEGER NOT NULL,
+    PRIMARY KEY (village_id, at)
+  );
+
+  -- The relics each account's player found, or made of three, as the treasury listed them.
+  -- Kept for good: the treasury loses those used up making another.
+  CREATE TABLE relic_finds (
+    id INTEGER PRIMARY KEY,
+    account TEXT NOT NULL,
+    acquired_at INTEGER NOT NULL,
+    data TEXT NOT NULL
+  );
+  CREATE INDEX relic_finds_by_account ON relic_finds (account, acquired_at);
+  `,
 ];
 
 /**
  * What the farming loop could use at a moment (Unix milliseconds): every unit it may farm
  * with, at home or out on its attacks, and those out. Nothing allotted: it stopped sending
- * then (paused, turned off, or Druid closed).
+ * then (turned off, or Druid closed).
  */
 export const FarmSampleSchema = z.object({
   at: z.number(),
@@ -157,17 +177,32 @@ export function stoppedSample(at: Date): FarmSample {
   return { at: at.getTime(), allotted: {}, out: {} };
 }
 
-/** The farming loop of an account as kept between runs of Druid. */
+/** A village's population as Druid read it at a moment (Unix milliseconds). */
+export interface PopulationReading {
+  at: number;
+  population: number;
+}
+
+/** A relic the account's player found, or made of three, as the treasury listed it. */
+export const RelicFoundSchema = z.object({
+  id: z.int(),
+  name: z.string(),
+  /** To the second: for one found in a battle, the battle's time. */
+  acquiredAt: z.iso.datetime(),
+});
+export type RelicFound = z.infer<typeof RelicFoundSchema>;
+
+/**
+ * The farming loop of an account as kept between runs of Druid. Its mode is turned off when
+ * Druid starts (see FarmLoop.start), the rest stays. An older "paused" flag is dropped.
+ */
 export interface FarmLoopState {
   mode: FarmMode;
-  /** Paused by the user; the mode stays for when it is resumed. */
-  paused: boolean;
   error: Message | null;
   lastCycle: FarmCycleSummary | null;
 }
 
 const FarmLoopDataSchema = z.object({
-  paused: z.boolean().default(false),
   error: MessageSchema.nullable(),
   lastCycle: FarmCycleSummarySchema.nullable(),
 });
@@ -254,14 +289,22 @@ export class GameStore {
     );
   }
 
-  /** The reports on attacks from these villages whose battles were at `since` or later, oldest first. */
-  reportsFrom(villageIds: readonly number[], since: number): Report[] {
+  /**
+   * The reports on attacks from these villages whose battles were at `since` or later (and
+   * before `until`), oldest first.
+   */
+  reportsFrom(
+    villageIds: readonly number[],
+    since: number,
+    until = Number.MAX_SAFE_INTEGER,
+  ): Report[] {
     if (villageIds.length === 0) return [];
     return this.#all(
       `SELECT data FROM reports WHERE from_village IN (${villageIds.map(() => '?').join(',')})
-       AND at >= ? ORDER BY at, id`,
+       AND at >= ? AND at < ? ORDER BY at, id`,
       ...villageIds,
       since,
+      until,
     ).map((row) => parseData(ReportSchema, row.data));
   }
 
@@ -328,10 +371,84 @@ export class GameStore {
       .run(accountKey(username), day, found, readAt.getTime());
   }
 
+  /**
+   * Keeps the relics the treasury lists as the player's: each as it was first seen, which
+   * for one found in a battle is with the battle's time.
+   */
+  saveRelicFinds(username: string, relics: readonly RelicFound[]): void {
+    const insert = this.#db.prepare(
+      'INSERT OR IGNORE INTO relic_finds (id, account, acquired_at, data) VALUES (?, ?, ?, ?)',
+    );
+    this.#transaction(() => {
+      for (const relic of relics) {
+        insert.run(
+          relic.id,
+          accountKey(username),
+          Date.parse(relic.acquiredAt),
+          JSON.stringify(relic),
+        );
+      }
+    });
+  }
+
+  /** The account's relics got at `since` or later, oldest first. */
+  relicFinds(username: string, since = 0): RelicFound[] {
+    return this.#all(
+      'SELECT data FROM relic_finds WHERE account = ? AND acquired_at >= ? ORDER BY acquired_at, id',
+      accountKey(username),
+      since,
+    ).map((row) => parseData(RelicFoundSchema, row.data));
+  }
+
+  /** Saves the village as just read, and its population when that changed. */
   saveVillage(playerId: number, village: OwnVillage): void {
-    this.#db
-      .prepare('INSERT OR REPLACE INTO villages (id, player_id, data) VALUES (?, ?, ?)')
-      .run(village.village.id, playerId, JSON.stringify(village));
+    const id = village.village.id;
+    const at = Date.parse(village.readAt);
+    this.#transaction(() => {
+      this.#db
+        .prepare('INSERT OR REPLACE INTO villages (id, player_id, data) VALUES (?, ?, ?)')
+        .run(id, playerId, JSON.stringify(village));
+      if (village.population === null) return;
+      const last = this.#one(
+        'SELECT at, population FROM populations WHERE village_id = ? ORDER BY at DESC LIMIT 1',
+        id,
+      );
+      // Saved again after sending (the units sent no longer at home), it was read no later.
+      if (last && (Number(last.population) === village.population || Number(last.at) >= at)) {
+        return;
+      }
+      this.#db
+        .prepare('INSERT INTO populations (village_id, at, population) VALUES (?, ?, ?)')
+        .run(id, at, village.population);
+    });
+  }
+
+  /**
+   * Each village's population as read from the last reading before `since` on, oldest
+   * first: what it was at a moment is the latest reading at or before it.
+   */
+  populations(villageIds: readonly number[], since: number): Map<number, PopulationReading[]> {
+    const readings = new Map<number, PopulationReading[]>();
+    if (villageIds.length === 0) return readings;
+    const rows = this.#all(
+      `SELECT village_id, at, population FROM populations
+       WHERE village_id IN (${villageIds.map(() => '?').join(',')})
+       AND at >= COALESCE(
+         (SELECT MAX(earlier.at) FROM populations earlier
+          WHERE earlier.village_id = populations.village_id AND earlier.at <= ?),
+         ?)
+       ORDER BY village_id, at`,
+      ...villageIds,
+      since,
+      since,
+    );
+    for (const row of rows) {
+      const villageId = Number(row.village_id);
+      const list = readings.get(villageId) ?? [];
+      list.push({ at: Number(row.at), population: Number(row.population) });
+      readings.set(villageId, list);
+    }
+    return readings;
   }
 
   villagesOf(playerId: number): OwnVillage[] {
@@ -397,22 +514,21 @@ export class GameStore {
       'SELECT mode, data FROM farm_loops WHERE account = ?',
       accountKey(username),
     );
-    if (!row) return { mode: 'off', paused: false, error: null, lastCycle: null };
+    if (!row) return { mode: 'off', error: null, lastCycle: null };
     const mode = FarmModeSchema.safeParse(row.mode);
     const data = FarmLoopDataSchema.safeParse(JSON.parse(String(row.data)));
     return {
       mode: mode.success ? mode.data : 'off',
-      paused: data.success ? data.data.paused : false,
       error: data.success ? data.data.error : null,
       lastCycle: data.success ? data.data.lastCycle : null,
     };
   }
 
   saveFarmLoop(username: string, state: FarmLoopState): void {
-    const { paused, error, lastCycle } = state;
+    const { error, lastCycle } = state;
     this.#db
       .prepare('INSERT OR REPLACE INTO farm_loops (account, mode, data) VALUES (?, ?, ?)')
-      .run(accountKey(username), state.mode, JSON.stringify({ paused, error, lastCycle }));
+      .run(accountKey(username), state.mode, JSON.stringify({ error, lastCycle }));
   }
 
   /** The village's farming limits; empty when every unit may farm. */

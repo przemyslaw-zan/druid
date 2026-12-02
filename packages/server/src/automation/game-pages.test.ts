@@ -103,13 +103,14 @@ describe('readGameData', () => {
 });
 
 describe('parseRelics', () => {
-  it('reads every relic in the treasury: when the account got it, and who found it', () => {
+  it('reads every relic in the treasury: its name, when the account got it, who found it', () => {
     const relics = parseRelics(page('relic-system'));
 
     expect(relics).toHaveLength(6);
     // The game shows Polish time: a lekki's find on 30 November 2026 at 09:35:33.
     expect(relics).toContainEqual({
       id: 19057,
+      name: 'Tandetna włócznia',
       acquiredAt: '2026-11-30T08:35:33.000Z',
       discoveredBy: 7,
       waiting: false,

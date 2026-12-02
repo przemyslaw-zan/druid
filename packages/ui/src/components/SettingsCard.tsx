@@ -58,7 +58,7 @@ export function SettingsCard() {
   );
 }
 
-/** Frontier duty, the extra hour of the ranking and the smallest haul. */
+/** How far scouting reaches, the extra hour of the ranking and the smallest haul. */
 function FarmingFields({
   farming,
   onChange,
@@ -71,29 +71,13 @@ function FarmingFields({
     <div className="space-y-4 border-t border-line pt-4">
       <h3 className="text-sm font-semibold">{t('settings.farming')}</h3>
       <NumberField
-        label={t('settings.frontierWidth')}
-        hint={t('settings.frontierWidthHint')}
-        value={farming.frontierWidth}
+        label={t('settings.scoutingWidth')}
+        hint={t('settings.scoutingWidthHint')}
+        value={farming.scoutingWidth}
         min={0}
         max={30}
         step={0.5}
-        onCommit={(frontierWidth) => onChange({ ...farming, frontierWidth })}
-      />
-      <NumberField
-        label={t('settings.frontierScouts')}
-        hint={t('settings.frontierScoutsHint')}
-        value={farming.frontierScouts}
-        min={0}
-        max={1_000}
-        onCommit={(scouts) => onChange({ ...farming, frontierScouts: Math.round(scouts) })}
-      />
-      <NumberField
-        label={t('settings.rescoutHours')}
-        hint={t('settings.rescoutHoursHint')}
-        value={farming.rescoutHours}
-        min={1}
-        max={24 * 14}
-        onCommit={(rescoutHours) => onChange({ ...farming, rescoutHours })}
+        onCommit={(scoutingWidth) => onChange({ ...farming, scoutingWidth })}
       />
       <NumberField
         label={t('settings.extraHours')}

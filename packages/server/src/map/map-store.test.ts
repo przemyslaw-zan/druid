@@ -76,6 +76,20 @@ describe('MapStore', () => {
     expect(store.village(1)?.village.points).toBe(100);
   });
 
+  it('tells a village’s points as the map stood at a moment', () => {
+    const store = open();
+    store.applyVillages([village(1, 0, 83)], T0, T0);
+    store.applyVillages([village(1, 0, 91)], T0 + HOUR, T0 + HOUR);
+    const at = (seconds: number) => seconds * 1000;
+
+    expect(store.pointsAt(1, at(T0 - 1))).toBeUndefined();
+    expect(store.pointsAt(1, at(T0))).toBe(83);
+    // Until the next copy of the map is published, the last one stands.
+    expect(store.pointsAt(1, at(T0 + HOUR - 1))).toBe(83);
+    expect(store.pointsAt(1, at(T0 + HOUR) + 500)).toBe(91);
+    expect(store.pointsAt(2, at(T0 + HOUR))).toBeUndefined();
+  });
+
   it('follows a new name without adding to the history', () => {
     const store = open();
     store.applyVillages([village(1, 7, 100)], T0, T0);

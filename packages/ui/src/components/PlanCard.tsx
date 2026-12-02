@@ -1,5 +1,7 @@
 import {
+  accountKey,
   GROUPS,
+  type AccountInWorld,
   type Translator,
   type FarmPlan,
   type GamePlan,
@@ -14,54 +16,36 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { api, errorText } from '../api';
 import { useI18n } from '../i18n';
-import { durationText, unitList, unitOrder, villageText, worldsOf } from '../lib/game';
+import { durationText, unitList, unitOrder, villageText } from '../lib/game';
 import { FarmingPanel } from './FarmingPanel';
 import { Button, Card, TextField } from './ui';
 import { Units } from './UnitIcon';
 import { InfoTip } from './InfoTip';
 import { ResourceTotal } from './ResourceIcon';
-import { WorldTabs } from './WorldTabs';
 
 /**
  * Where Druid would send the account's units now: the next attacks from the units at home,
- * and the best villages for each unit group. Nothing is sent from it yet.
+ * and the best villages for each unit group, for the account and world chosen above the
+ * tabs. Nothing is sent from it while farming is off.
  */
-export function PlanCard() {
-  const i18n = useI18n();
-  const { t } = i18n;
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: api.getAccounts });
-  const [chosen, setChosen] = useState<string | null>(null);
-
-  let content;
-  if (accounts.isPending) {
-    content = <p className="text-sm text-ink-2">{t('plan.loading')}</p>;
-  } else if (accounts.isError) {
-    content = (
-      <p role="alert" className="text-sm text-critical-ink">
-        {errorText(accounts.error, i18n)}
-      </p>
-    );
-  } else {
-    const worlds = worldsOf(accounts.data);
-    const world = worlds.find((candidate) => candidate.id === chosen) ?? worlds[0];
-    content = world ? (
-      <div className="space-y-4">
-        <WorldTabs worlds={worlds} current={world.id} onChoose={setChosen} />
-        <WorldPlan key={world.id} world={world} />
-      </div>
-    ) : (
-      <p className="text-sm text-ink-2">{t('plan.noAccounts')}</p>
-    );
-  }
-
+export function PlanCard({ current }: { current: AccountInWorld | null }) {
+  const { t } = useI18n();
   return (
     <Card title={t('plan.title')} description={t('plan.description')}>
-      {content}
+      {current ? (
+        <WorldPlan
+          key={`${current.world.id}/${current.account.username}`}
+          world={current.world}
+          username={current.account.username}
+        />
+      ) : (
+        <p className="text-sm text-ink-2">{t('plan.noAccounts')}</p>
+      )}
     </Card>
   );
 }
 
-function WorldPlan({ world }: { world: World }) {
+function WorldPlan({ world, username }: { world: World; username: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   // Estimates change with time, so the plan is fetched again every minute; the loop's
@@ -85,32 +69,29 @@ function WorldPlan({ world }: { world: World }) {
       </p>
     );
   }
-  const several = plan.data.accounts.length > 1;
+  const mine = (candidate: { username: string }) =>
+    accountKey(candidate.username) === accountKey(username);
+  const farm = plan.data.accounts.find(mine)?.plan ?? null;
+  const loop = farming.data?.accounts.find(mine);
   return (
     <div className="space-y-6">
-      {plan.data.accounts.map(({ username, plan: farm }) => {
-        const loop = farming.data?.accounts.find((account) => account.username === username);
-        return (
-          <section key={username} className="space-y-5">
-            {several && <h3 className="font-medium break-all">{username}</h3>}
-            {loop && <FarmingPanel world={world} farming={loop} />}
-            {farming.isError && (
-              <p role="alert" className="text-sm text-critical-ink">
-                {errorText(farming.error, i18n)}
-              </p>
-            )}
-            {farm ? (
-              <AccountPlan plan={farm} />
-            ) : (
-              <p className="text-sm text-ink-2">{t('plan.notRead')}</p>
-            )}
-          </section>
-        );
-      })}
+      <section className="space-y-5">
+        {loop && <FarmingPanel farming={loop} />}
+        {farming.isError && (
+          <p role="alert" className="text-sm text-critical-ink">
+            {errorText(farming.error, i18n)}
+          </p>
+        )}
+        {farm ? (
+          <AccountPlan plan={farm} />
+        ) : (
+          <p className="text-sm text-ink-2">{t('plan.notRead')}</p>
+        )}
+      </section>
       <Whitelist
         world={world.id}
         whitelist={plan.data.whitelist}
-        outOfRange={plan.data.accounts.flatMap((account) => account.plan?.outOfRange ?? [])}
+        outOfRange={farm?.outOfRange ?? []}
       />
     </div>
   );
@@ -164,17 +145,14 @@ function AccountPlan({ plan }: { plan: FarmPlan }) {
                   : t('plan.firstVisitsDefault', { haul: plan.model.firstVisitHaul })}
               </span>
               <span className="block">
-                {t(plan.frontier.farmed > 0 ? 'plan.frontier' : 'plan.frontierStart', {
-                  reach: t('map.squares', { count: plan.frontier.reach }),
-                  farmed: t('map.squares', { count: plan.frontier.farmed }),
-                  villages: plan.frontier.villages,
-                  due: plan.frontier.due,
-                  out: plan.frontier.scoutsOut,
+                {t(plan.scouting.farmed > 0 ? 'plan.scoutingReach' : 'plan.scoutingReachStart', {
+                  reach: t('map.squares', { count: plan.scouting.reach }),
+                  farmed: t('map.squares', { count: plan.scouting.farmed }),
+                  villages: plan.scouting.villages,
+                  due: plan.scouting.due,
+                  out: plan.scouting.scoutsOut,
                 })}{' '}
-                {t('plan.unscoutedWall', {
-                  barbarian: plan.model.unscoutedWall.barbarian,
-                  players: plan.model.unscoutedWall.players,
-                })}
+                {t('plan.scoutingHeld')}
               </span>
             </InfoTip>
           </div>
@@ -259,8 +237,7 @@ function Attacks({ attacks }: { attacks: PlannedAttack[] }) {
                   ) : (
                     <>
                       {t(`plan.${attack.group}`)}
-                      {attack.firstVisit && <> · {t('plan.firstVisit')}</>}
-                      {attack.wall > 0 && <> · {wallText(attack.wall, attack.buildingsKnown, t)}</>}
+                      {attack.wall > 0 && <> · {t('plan.wall', { wall: attack.wall })}</>}
                       {attack.relic && <> · {t('plan.relic')}</>}
                     </>
                   )}
@@ -326,14 +303,14 @@ function Ranking({ villages, group }: { villages: RankedVillage[]; group: UnitGr
                 <span className="block text-xs text-ink-2">
                   {t('map.squares', { count: ranked.distance })}
                   {ranked.playerId > 0 && <> · {t('plan.player')}</>}
-                  {ranked.wall > 0 && <> · {wallText(ranked.wall, ranked.buildingsKnown, t)}</>}
+                  {ranked.wall > 0 && <> · {t('plan.wall', { wall: ranked.wall })}</>}
                 </span>
               </td>
               <td className="px-3 py-1.5 text-right tabular-nums">
                 <ResourceTotal>{i18n.formatNumber(ranked.expected)}</ResourceTotal>
                 <span className="block text-xs whitespace-nowrap text-ink-2">
                   {ranked.estimate === null || ranked.confidence === null
-                    ? t(ranked.firstVisit ? 'plan.firstVisit' : 'plan.noEstimate')
+                    ? t('plan.noEstimate')
                     : t('plan.discounted', {
                         estimate: ranked.estimate,
                         percent: Math.round(ranked.confidence * 100),
@@ -355,8 +332,17 @@ function Ranking({ villages, group }: { villages: RankedVillage[]; group: UnitGr
   );
 }
 
-/** Where relic hunting stands today. */
+/** Where relic hunting stands today, and the tries since the chance last started over. */
 function relicsText(relics: RelicPlan, attacks: PlannedAttack[], i18n: Translator): string {
+  const { t } = i18n;
+  const { found, limit, tries } = relics;
+  const status = relicStatus(relics, attacks, i18n);
+  if (found >= limit || !tries) return status;
+  const since = tries.sinceFind ? 'plan.relicTriesSinceFind' : 'plan.relicTriesSinceMidnight';
+  return `${status} ${t(since, { count: tries.count })}`;
+}
+
+function relicStatus(relics: RelicPlan, attacks: PlannedAttack[], i18n: Translator): string {
   const { t } = i18n;
   const { found, limit, needed, population, gathering } = relics;
   const params = { found, limit, needed, population };
@@ -369,11 +355,6 @@ function relicsText(relics: RelicPlan, attacks: PlannedAttack[], i18n: Translato
     units: unitList(gathering.units, unitOrder(null), t),
     time: i18n.formatTime(gathering.at),
   });
-}
-
-/** "mur 1", or "mur 1 (zakładany)" where no scout has seen the buildings. */
-function wallText(wall: number, seen: boolean, t: Translator['t']): string {
-  return t(seen ? 'plan.wall' : 'plan.wallAssumed', { wall });
 }
 
 /** Players whose villages Druid may attack; only the user adds them. */

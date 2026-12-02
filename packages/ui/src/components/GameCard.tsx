@@ -1,7 +1,9 @@
 import {
+  accountKey,
   carryCapacity,
   SCOUT,
   UNIT_GROUPS,
+  type AccountInWorld,
   type Command,
   type GameAccount,
   type OwnVillage,
@@ -13,12 +15,12 @@ import {
   type WorldConfig,
 } from '@druid/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { api, errorText } from '../api';
 import { useNow } from '../hooks/useNow';
 import { useRun } from '../hooks/useRun';
 import { useI18n } from '../i18n';
-import { commandText, countdown, unitName, unitOrder, unitsAway, worldsOf } from '../lib/game';
+import { commandText, countdown, unitName, unitOrder, unitsAway } from '../lib/game';
 import { ToneIcon } from './icons';
 import { InfoTip } from './InfoTip';
 import { RunResult } from './RunResult';
@@ -26,45 +28,44 @@ import { Button, Card } from './ui';
 import { UnitIcon, Units } from './UnitIcon';
 import { ResourceTotal } from './ResourceIcon';
 import { UnitLimitControl } from './UnitLimitControl';
-import { WorldTabs } from './WorldTabs';
 
-/** What Druid read in the game: the units in the accounts' villages and their movements. */
-export function GameCard({ status }: { status: RunStatus | null }) {
-  const i18n = useI18n();
-  const { t } = i18n;
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: api.getAccounts });
-  const [chosen, setChosen] = useState<string | null>(null);
-
-  let content;
-  if (accounts.isPending) {
-    content = <p className="text-sm text-ink-2">{t('game.loading')}</p>;
-  } else if (accounts.isError) {
-    content = (
-      <p role="alert" className="text-sm text-critical-ink">
-        {errorText(accounts.error, i18n)}
-      </p>
-    );
-  } else {
-    const worlds = worldsOf(accounts.data);
-    const world = worlds.find((candidate) => candidate.id === chosen) ?? worlds[0];
-    content = world ? (
-      <div className="space-y-4">
-        <WorldTabs worlds={worlds} current={world.id} onChoose={setChosen} />
-        <WorldGame key={world.id} world={world} status={status} />
-      </div>
-    ) : (
-      <p className="text-sm text-ink-2">{t('game.noAccounts')}</p>
-    );
-  }
-
+/**
+ * What Druid read in the game: the units in the villages of the account chosen above the
+ * tabs, in its world, and their movements.
+ */
+export function GameCard({
+  current,
+  status,
+}: {
+  current: AccountInWorld | null;
+  status: RunStatus | null;
+}) {
+  const { t } = useI18n();
   return (
     <Card title={t('game.title')} description={t('game.description')}>
-      {content}
+      {current ? (
+        <WorldGame
+          key={`${current.world.id}/${current.account.username}`}
+          world={current.world}
+          username={current.account.username}
+          status={status}
+        />
+      ) : (
+        <p className="text-sm text-ink-2">{t('game.noAccounts')}</p>
+      )}
     </Card>
   );
 }
 
-function WorldGame({ world, status }: { world: World; status: RunStatus | null }) {
+function WorldGame({
+  world,
+  username,
+  status,
+}: {
+  world: World;
+  username: string;
+  status: RunStatus | null;
+}) {
   const i18n = useI18n();
   const game = useQuery({ queryKey: ['game', world.id], queryFn: () => api.getGame(world.id) });
 
@@ -76,19 +77,12 @@ function WorldGame({ world, status }: { world: World; status: RunStatus | null }
       </p>
     );
   }
-  return (
-    <div className="space-y-6">
-      {game.data.accounts.map((account) => (
-        <AccountGame
-          key={account.username}
-          account={account}
-          world={world}
-          config={game.data.config}
-          status={status}
-        />
-      ))}
-    </div>
+  const account = game.data.accounts.find(
+    (candidate) => accountKey(candidate.username) === accountKey(username),
   );
+  return account ? (
+    <AccountGame account={account} world={world} config={game.data.config} status={status} />
+  ) : null;
 }
 
 function AccountGame({

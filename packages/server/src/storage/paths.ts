@@ -23,6 +23,13 @@ export interface DataPaths {
   runsDir: string;
   /** Written while the packaged app runs, so a second launch can find the first one. */
   instanceFile: string;
+  /** The account and world the UI showed last (see SelectionStore). */
+  selectionFile: string;
+  /**
+   * In development: which `pnpm dev` started the server, to tell a restart after a code
+   * change from a new launch (see dev.ts).
+   */
+  devSessionFile: string;
 }
 
 export function dataPaths(root: string): DataPaths {
@@ -36,6 +43,8 @@ export function dataPaths(root: string): DataPaths {
     iconsDir: path.join(root, 'data', 'icons'),
     runsDir: path.join(root, 'data', 'runs'),
     instanceFile: path.join(root, 'state', 'instance.json'),
+    selectionFile: path.join(root, 'state', 'selection.json'),
+    devSessionFile: path.join(root, 'state', 'dev-session.json'),
   };
 }
 

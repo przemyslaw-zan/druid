@@ -232,23 +232,25 @@ export const PlannedAttackSchema = z.object({
   playerId: z.int().nonnegative(),
   /** In squares, from the account's village. */
   distance: z.number().nonnegative(),
-  /** Druid has never had news of the village. */
+  /** Druid has never had news of the village (only ever so for a lone scout). */
   firstVisit: z.boolean(),
-  /** The wall the attack is made strong enough for: as a scout saw it, or assumed. */
+  /** The wall the attack is made strong enough for, as a scout saw it. */
   wall: z.int().nonnegative(),
-  /** Whether a scout has seen the village's buildings, wall included. */
+  /**
+   * Whether a scout has seen the village's buildings, wall included: always so for a raid,
+   * which only goes where they are up to date.
+   */
   buildingsKnown: z.boolean(),
   /** What the attack is expected to bring back. */
   expected: z.int().nonnegative(),
-  /** Scout included. */
   units: UnitCountsSchema,
   capacity: z.int().nonnegative(),
   arrivesAt: z.iso.datetime(),
   returnsAt: z.iso.datetime(),
   score: z.number().nonnegative(),
   /**
-   * A lone scout on frontier duty, sent to see a village Druid has had no news of for a
-   * while or ever; absent for a raid.
+   * A lone scout, sent to see a target's buildings: its points changed since a scout last
+   * saw them, or no scout has. Absent for a raid.
    */
   kind: z.literal('scout').optional(),
   /** Relic hunting: big enough that its battle may find a relic (see FarmPlan.relics). */
@@ -281,7 +283,7 @@ export const RankedVillageSchema = z.object({
   lastReportAt: z.iso.datetime().nullable(),
   /** Whether a scout has seen its buildings; otherwise typical levels are assumed. */
   buildingsKnown: z.boolean(),
-  /** Its wall, as a scout saw it, or assumed when none has (see buildingsKnown). */
+  /** Its wall, as a scout saw it. */
   wall: z.int().nonnegative(),
   /** There and back. */
   hoursAway: z.number().nonnegative(),
@@ -313,18 +315,9 @@ export const FarmModelSchema = z.object({
   firstVisits: z.int().nonnegative(),
   /** The extra hours every trip counts for in the score (a setting). */
   extraHours: z.number().nonnegative(),
-  /**
-   * The wall assumed where no scout has seen the buildings: in a barbarian village, the
-   * highest wall scouts have seen in one; in a player's village, at least 1.
-   */
-  unscoutedWall: z.object({
-    barbarian: z.int().nonnegative(),
-    players: z.int().nonnegative(),
-  }),
 });
 export type FarmModel = z.infer<typeof FarmModelSchema>;
 
-/** Where Druid would send the account's units now, and why. Nothing is sent from it yet. */
 /** A whitelisted player the points rule keeps the account from attacking now. */
 export const OutOfRangeSchema = z.object({
   playerId: z.int().positive(),
@@ -346,9 +339,16 @@ export const RelicHuntSchema = z.object({
   needed: z.int().nonnegative(),
   /** An attack that big is on its way; the next goes once it has fought. */
   onTheWay: z.boolean(),
+  /**
+   * The battles with a chance at a relic since the chance last started over: at midnight,
+   * or at the day's first find in an attack (`sinceFind`). Null where Druid didn't know the
+   * village's population at one of them.
+   */
+  tries: z.object({ count: z.int().nonnegative(), sinceFind: z.boolean() }).nullable(),
 });
 export type RelicHunt = z.infer<typeof RelicHuntSchema>;
 
+/** Where Druid would send the account's units now, and why. Nothing is sent from it yet. */
 export const FarmPlanSchema = z.object({
   generatedAt: z.iso.datetime(),
   /** The account's village the plan starts from. */
@@ -364,25 +364,34 @@ export const FarmPlanSchema = z.object({
   dry: z.int().nonnegative(),
   excluded: z.array(ExcludedVillageSchema),
   model: FarmModelSchema,
-  /** Frontier duty: the villages scouts look at, and how far it reaches. */
-  frontier: z.object({
-    /** How far the villages farmed regularly (attacked twice in a day) reach, in squares. */
+  /**
+   * Scouting, which keeps the targets' buildings up to date: how far it reaches, and the
+   * targets in reach waiting for a scout. Raids only go where the buildings are up to date.
+   */
+  scouting: z.object({
+    /** How far the villages farmed regularly (raided twice in a day) reach, in squares. */
     farmed: z.number().nonnegative(),
-    /** How far the frontier reaches: that, and the frontier's width. */
+    /**
+     * How far scouting reaches: that, or the nearest target before any village is farmed
+     * regularly, and the scouting width beyond.
+     */
     reach: z.number().nonnegative(),
-    /** Farmable villages within reach that aren't farmed regularly. */
+    /** Targets within reach. */
     villages: z.int().nonnegative(),
-    /** Of those, the ones due a look: no news for the set hours, or ever. */
+    /**
+     * Of those, the ones waiting for a scout, which no raid goes to meanwhile: their points
+     * changed since a scout last saw their buildings, or no scout has seen them.
+     */
     due: z.int().nonnegative(),
-    /** Scouts out on frontier duty now. */
+    /** Lone scouts out now. */
     scoutsOut: z.int().nonnegative(),
   }),
+  /** Whitelisted players the points rule keeps the account from attacking: not planned. */
+  outOfRange: z.array(OutOfRangeSchema),
   /**
    * Relic hunting, a setting for worlds with relics: one attack at a time with at least 5%
    * of the village's population, until the day's relics are found. Null while it is off.
    */
-  /** Whitelisted players the points rule keeps the account from attacking: not planned. */
-  outOfRange: z.array(OutOfRangeSchema),
   relics: RelicHuntSchema.extend({
     /**
      * While no group can make the relic's attack with the units at home: the attack's units,

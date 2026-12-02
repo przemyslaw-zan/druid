@@ -1,22 +1,22 @@
-import type { MapStatus } from '@druid/shared';
+import type { MapStatus, World } from '@druid/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { api, errorText } from '../api';
 import { useI18n } from '../i18n';
-import { mapMemory } from '../lib/map-memory';
 import { ToneIcon } from './icons';
 import { MapView } from './MapView';
 import { Card } from './ui';
-import { WorldTabs } from './WorldTabs';
 
 /**
- * The map of each world the accounts play, mirrored by the server, with its status. A
+ * The map of the world chosen above the tabs, mirrored by the server, with its status. A
  * village clicked on it opens in the village tab.
  */
 export function MapCard({
+  world,
   selected,
   onOpenVillage,
 }: {
+  /** The world chosen above the tabs; null without an account. */
+  world: World | null;
   /** The village open in the village tab, ringed on its world's map. */
   selected: { world: string; id: number } | null;
   onOpenVillage: (world: string, id: number) => void;
@@ -24,15 +24,11 @@ export function MapCard({
   const i18n = useI18n();
   const { t } = i18n;
   const map = useQuery({ queryKey: ['map'], queryFn: api.getMap, refetchInterval: 60_000 });
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: api.getAccounts });
-  const worldNames = new Map(
-    (accounts.data ?? []).flatMap((account) => account.worlds.map((w) => [w.id, w.name])),
-  );
-  // The world shown last, as the map was left.
-  const [chosen, setChosen] = useState<string | null>(() => mapMemory.world());
 
   let content;
-  if (map.isPending) {
+  if (!world) {
+    content = <p className="text-sm text-ink-2">{t('map.noWorlds')}</p>;
+  } else if (map.isPending) {
     content = <p className="text-sm text-ink-2">{t('map.loading')}</p>;
   } else if (map.isError) {
     content = (
@@ -40,22 +36,21 @@ export function MapCard({
         {errorText(map.error, i18n)}
       </p>
     );
-  } else if (map.data.length === 0) {
-    content = <p className="text-sm text-ink-2">{t('map.noWorlds')}</p>;
   } else {
-    const status = map.data.find((world) => world.world === chosen) ?? map.data[0];
-    const nameOf = (world: string) => worldNames.get(world) ?? world;
-    content = status && (
+    // A world just added has no copy of its map yet, until the first download starts.
+    const status: MapStatus = map.data.find((candidate) => candidate.world === world.id) ?? {
+      world: world.id,
+      villages: 0,
+      barbarianVillages: 0,
+      players: 0,
+      mapTime: null,
+      lastChanges: null,
+      checkedAt: null,
+      nextCheckAt: null,
+    };
+    content = (
       <div className="space-y-4">
-        <WorldTabs
-          worlds={map.data.map((world) => ({ id: world.world, name: nameOf(world.world) }))}
-          current={status.world}
-          onChoose={(world) => {
-            mapMemory.showWorld(world);
-            setChosen(world);
-          }}
-        />
-        <WorldStatus status={status} name={nameOf(status.world)} />
+        <WorldStatus status={status} name={world.name} />
         {status.mapTime && (
           <MapView
             key={status.world}

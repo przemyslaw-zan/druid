@@ -173,6 +173,9 @@ describe('GameStore', () => {
     expect(store.reportsFrom([377], since).map((saved) => saved.id)).toEqual([2, 3]);
     expect(store.reportsFrom([377, 378], since).map((saved) => saved.id)).toEqual([2, 4, 3]);
     expect(store.reportsFrom([], since)).toEqual([]);
+    // And before a moment.
+    const until = Date.parse('2026-11-27T12:00:00.000Z');
+    expect(store.reportsFrom([377, 378], since, until).map((saved) => saved.id)).toEqual([2, 4]);
     store.close();
   });
 
@@ -225,7 +228,7 @@ describe('GameStore', () => {
     db.exec(
       `DROP TABLE whitelist; DROP TABLE farm_loops; DROP TABLE unit_limits; DROP TABLE attempts;
        DROP TABLE farm_samples; DROP INDEX reports_by_attacker; DROP TABLE relics;
-       PRAGMA user_version = 1`,
+       DROP TABLE populations; DROP TABLE relic_finds; PRAGMA user_version = 1`,
     );
     db.close();
 
@@ -242,7 +245,75 @@ describe('GameStore', () => {
     expect(upgraded.reportsFrom([377], 0).map((saved) => saved.id)).toEqual([1]);
     upgraded.saveRelicsFound('Gracz_1', '2026-11-30', 1, READ_AT);
     expect(upgraded.relicsFound('Gracz_1', '2026-11-30')).toBe(1);
+    const found = { id: 1, name: 'Tandetny topór', acquiredAt: READ_AT.toISOString() };
+    upgraded.saveRelicFinds('Gracz_1', [found]);
+    expect(upgraded.relicFinds('Gracz_1')).toEqual([found]);
+    upgraded.saveVillage(7, {
+      village: WARSCHAU,
+      home: {},
+      faith: true,
+      population: 822,
+      points: null,
+      readAt: READ_AT.toISOString(),
+    });
+    expect(upgraded.populations([377], 0)).toEqual(
+      new Map([[377, [{ at: READ_AT.getTime(), population: 822 }]]]),
+    );
     upgraded.close();
+  });
+
+  it('keeps a village’s population whenever it changes, and tells it from a moment on', () => {
+    const store = open();
+    const read = (population: number | null, readAt: string) =>
+      store.saveVillage(7, {
+        village: WARSCHAU,
+        home: {},
+        faith: true,
+        population,
+        points: null,
+        readAt,
+      });
+    const reading = (at: string, population: number) => ({ at: Date.parse(at), population });
+    read(null, '2026-11-30T09:00:00.000Z');
+    read(822, '2026-11-30T10:00:00.000Z');
+    read(822, '2026-11-30T10:05:00.000Z');
+    read(830, '2026-11-30T10:10:00.000Z');
+    read(912, '2026-12-01T10:00:00.000Z');
+    // A copy of an older read saved again (with the units it sent no longer at home).
+    read(830, '2026-11-30T10:10:00.000Z');
+
+    const all = [
+      reading('2026-11-30T10:00:00.000Z', 822),
+      reading('2026-11-30T10:10:00.000Z', 830),
+      reading('2026-12-01T10:00:00.000Z', 912),
+    ];
+    expect(store.populations([377], 0)).toEqual(new Map([[377, all]]));
+    // From the last reading before the moment on.
+    expect(store.populations([377], Date.parse('2026-11-30T10:07:00.000Z'))).toEqual(
+      new Map([[377, all]]),
+    );
+    expect(store.populations([377], Date.parse('2026-11-30T12:00:00.000Z'))).toEqual(
+      new Map([[377, all.slice(1)]]),
+    );
+    expect(store.populations([378], 0)).toEqual(new Map());
+    expect(store.populations([], 0)).toEqual(new Map());
+    store.close();
+  });
+
+  it('keeps the player’s relics as first seen, and lists them from a moment on', () => {
+    const store = open();
+    const relic = (id: number, name: string, acquiredAt: string) => ({ id, name, acquiredAt });
+    const spear = relic(1, 'Tandetna włócznia', '2026-11-30T08:35:33.000Z');
+    const axe = relic(2, 'Tandetny topór', '2026-11-30T16:40:57.000Z');
+
+    store.saveRelicFinds('Gracz_1', [axe, spear]);
+    // The axe made better since: kept as it was found.
+    store.saveRelicFinds('gracz_1', [relic(2, 'Solidny topór', '2026-12-01T09:00:00.000Z')]);
+    store.saveRelicFinds('Gracz_2', [relic(3, 'Tandetna podkowa', '2026-11-30T12:00:00.000Z')]);
+
+    expect(store.relicFinds('Gracz_1')).toEqual([spear, axe]);
+    expect(store.relicFinds('Gracz_1', Date.parse('2026-11-30T12:00:00.000Z'))).toEqual([axe]);
+    store.close();
   });
 
   it('keeps how many relics an account found on the day the treasury was read', () => {
@@ -448,7 +519,6 @@ describe('GameStore, for farming', () => {
 
     expect(store.farmLoop('Gracz_1')).toEqual({
       mode: 'off',
-      paused: false,
       error: null,
       lastCycle: null,
     });
@@ -461,13 +531,8 @@ describe('GameStore, for farming', () => {
       tried: 0,
       skipped: 1,
     };
-    store.saveFarmLoop('Gracz_1', { mode: 'live', paused: true, error: null, lastCycle });
-    expect(store.farmLoop('gracz_1')).toEqual({
-      mode: 'live',
-      paused: true,
-      error: null,
-      lastCycle,
-    });
+    store.saveFarmLoop('Gracz_1', { mode: 'live', error: null, lastCycle });
+    expect(store.farmLoop('gracz_1')).toEqual({ mode: 'live', error: null, lastCycle });
     store.close();
   });
 

@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { RunOutcomeSchema } from './events';
 import { PlannedAttackSchema, UnitCountsSchema, UnitLimitsSchema } from './game';
-import { translationKey } from './i18n';
 import { WorldIdSchema } from './map';
 import { MessageSchema } from './message';
 
 /**
  * What the farming loop does on an account in a world: nothing, a dry run that takes every
- * attack as far as the game's confirmation page and no further, or sending.
+ * attack as far as the game's confirmation page and no further, or sending. The UI's switch
+ * turns it off or on for real; the dry run is left to the API (and the tests).
  */
 export const FARM_MODES = ['off', 'dry', 'live'] as const;
 export const FarmModeSchema = z.enum(FARM_MODES);
@@ -86,16 +86,14 @@ export const FarmCycleSummarySchema = z.object({
 });
 export type FarmCycleSummary = z.infer<typeof FarmCycleSummarySchema>;
 
-/** The farming loop of one account in one world. */
+/**
+ * The farming loop of one account in one world. It is off whenever Druid starts; turned off
+ * during a cycle, the cycle stops before its next attack.
+ */
 export const FarmStatusSchema = z.object({
   mode: FarmModeSchema,
-  /**
-   * Paused by the user, e.g. to look at the game in Druid's window: no new cycles, and one
-   * in progress stops after its current attack. The mode stays for when it is resumed.
-   */
-  paused: z.boolean(),
-  /** Waiting for its next cycle, in one, paused, or doing nothing because it is off. */
-  state: z.enum(['off', 'waiting', 'running', 'paused']),
+  /** Waiting for its next cycle, in one, or doing nothing because it is off. */
+  state: z.enum(['off', 'waiting', 'running']),
   nextAt: z.iso.datetime().nullable(),
   /** Why the next cycle is then. */
   nextReason: MessageSchema.nullable(),
@@ -139,23 +137,40 @@ export const FarmDaySchema = z.object({
 });
 export type FarmDay = z.infer<typeof FarmDaySchema>;
 
+/** A relic the player found in a battle of one of the account's attacks. */
+export const RelicFindSchema = z.object({
+  /** As the treasury names it, e.g. "Tandetny topór". */
+  name: z.string(),
+  /** Its battle. */
+  at: z.iso.datetime(),
+  /**
+   * Which battle with a chance at a relic it was, counted from when the chance last started
+   * over (midnight, or the day's first find): 1 for the first. Null where Druid didn't know
+   * the village's population at one of them.
+   */
+  tries: z.int().positive().nullable(),
+});
+export type RelicFind = z.infer<typeof RelicFindSchema>;
+
 export const FarmStatsSchema = z.object({
   world: WorldIdSchema,
-  /** Each account's days, oldest first, up to today. */
-  accounts: z.array(z.object({ username: z.string(), days: z.array(FarmDaySchema) })),
+  accounts: z.array(
+    z.object({
+      username: z.string(),
+      /** Its days, oldest first, up to today. */
+      days: z.array(FarmDaySchema),
+      /** The relics it found in its attacks over those days, newest first. */
+      relics: z.array(RelicFindSchema),
+    }),
+  ),
 });
 export type FarmStats = z.infer<typeof FarmStatsSchema>;
 
-/** Changes an account's farming loop: its mode, whether it is paused, or both. */
-export const FarmingRequestSchema = z
-  .object({
-    username: z.string().min(1),
-    mode: FarmModeSchema.optional(),
-    paused: z.boolean().optional(),
-  })
-  .refine((request) => request.mode !== undefined || request.paused !== undefined, {
-    message: translationKey('validation.invalid'),
-  });
+/** Turns an account's farming loop on or off. */
+export const FarmingRequestSchema = z.object({
+  username: z.string().min(1),
+  mode: FarmModeSchema,
+});
 export type FarmingRequest = z.infer<typeof FarmingRequestSchema>;
 
 export const UnitLimitsRequestSchema = z.object({ limits: UnitLimitsSchema });

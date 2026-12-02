@@ -1,6 +1,8 @@
-// Where the account's units would go now: every farmable village is ranked by what an attack
-// is expected to bring back for the hours it is away, and attacks are made from the units at
-// home, best first, each strong enough to win without losses. Nothing here sends anything.
+// Where the account's units would go now. Lone scouts keep the targets' buildings up to date,
+// nearest first (see scoutingOf). Every target whose buildings are up to date is ranked by
+// what an attack is expected to bring back for the hours it is away, and attacks are made
+// from the units at home, best first, each strong enough to win without losses against the
+// wall a scout saw. Nothing here sends anything.
 import {
   carryCapacity,
   GROUPS,
@@ -64,24 +66,13 @@ export interface FarmModel {
   halfLife: { hours: number; comparisons: number };
   /** What a first attack typically brings (the usual amount): where stale news tends to. */
   firstVisits: { haul: number; visits: number };
-  /**
-   * The highest wall a scout has seen in a barbarian village (0 before any is seen).
-   * Barbarian villages grow alike, so one that has built a wall means any of them may
-   * have. It is assumed in every barbarian village no scout has seen, whatever its size;
-   * in a player's village, at least wall 1 (see assumedWall).
-   */
-  barbarianWall: number;
   /** The account's attacks on their way, by village, with what they can carry. */
   incoming: Map<number, Incoming[]>;
-}
-
-/**
- * The wall of a village no scout has seen: in a barbarian village, the highest seen in one
- * (the user's choice, 2026-11-28: a village's points say nothing about its wall); in a
- * player's village, at least 1 (the user's choice, 2026-11-27), since players build.
- */
-export function assumedWall(model: FarmModel, village: MapVillage | undefined): number {
-  return village?.playerId === 0 ? model.barbarianWall : Math.max(1, model.barbarianWall);
+  /**
+   * The villages a lone scout of the account is on its way to, or has reached while its
+   * report is still to be read: no second scout goes there meanwhile.
+   */
+  scoutsOnTheWay: Set<number>;
 }
 
 export function buildFarmModel({
@@ -104,12 +95,9 @@ export function buildFarmModel({
     typicalBuildings: typicalBuildings(first.histories.values()),
   };
   const { histories, comparisons } = readHistories(reports, context);
-  // Walls scouts have seen in villages that were barbarian then; players build their own.
-  const barbarianWalls = [...histories.values()]
-    .filter((history) => history.buildings && history.latest.targetPlayerId === 0)
-    .map((history) => history.wall);
 
   const incoming = new Map<number, Incoming[]>();
+  const scoutsOnTheWay = new Set<number>();
   for (const command of commands) {
     if (command.type !== 'attack') continue;
     const arrivesAt = Date.parse(command.arrivesAt);
@@ -119,6 +107,7 @@ export function buildFarmModel({
     const list = incoming.get(command.target.id) ?? [];
     list.push({ arrivesAt, capacity: carryCapacity(command.units, config) });
     incoming.set(command.target.id, list);
+    if (scoutsOnly(command.units)) scoutsOnTheWay.add(command.target.id);
   }
 
   return {
@@ -127,9 +116,15 @@ export function buildFarmModel({
     comparisons,
     halfLife: measureHalfLife(comparisons),
     firstVisits: measureFirstVisits(reports, NO_FIRST_VISITS_HAUL),
-    barbarianWall: Math.max(0, ...barbarianWalls),
     incoming,
+    scoutsOnTheWay,
   };
+}
+
+/** Whether these units are scouts and nothing else: a lone scout. */
+function scoutsOnly(units: UnitCounts): boolean {
+  const sent = Object.entries(units).filter(([, count]) => count > 0);
+  return sent.length > 0 && sent.every(([unit]) => unit === SCOUT);
 }
 
 /** What the village is expected to hold when an attack gets there (see expectationAt). */
@@ -160,11 +155,19 @@ export interface PlanInputs {
   faith: boolean;
   /** Every village that may be farmed: barbarian ones and those of whitelisted players. */
   villages: readonly MapVillage[];
-  /** The villages farmed regularly: raided at least twice in the last day (see regularRaids). */
-  regular: ReadonlySet<number>;
-  /** How far, in squares, the farthest of them is: where the frontier starts. */
+  /**
+   * For each of them whose buildings a scout has seen: its points on the map when the
+   * scout saw them. Points come from buildings alone, so while a village's points are the
+   * same, so are its buildings, wall included. One missing here, or whose points have
+   * changed since, waits for a scout before any raid goes there.
+   */
+  seenPoints: ReadonlyMap<number, number>;
+  /**
+   * How far, in squares, the farthest village farmed regularly (raided at least twice in
+   * the last day) is: scouting reaches the width beyond (see regularRaids).
+   */
   farmedReach: number;
-  /** Scouts out on frontier duty now. */
+  /** Lone scouts out now. */
   scoutsOut: number;
   /** Relic hunting, while it is on and the world has relics; null otherwise. */
   relics: RelicHunt | null;
@@ -191,13 +194,13 @@ export interface Returning {
 }
 
 /**
- * From the account's attempts of the last day: the villages raided at least twice, how far
- * the farthest of them is, and the scouts still out on frontier duty.
+ * From the account's attempts of the last day: how far the farthest village raided at
+ * least twice is, and the lone scouts still out.
  */
 export function regularRaids(
   attempts: readonly Attempt[],
   now: Date,
-): Pick<PlanInputs, 'regular' | 'farmedReach' | 'scoutsOut'> {
+): Pick<PlanInputs, 'farmedReach' | 'scoutsOut'> {
   const raids = new Map<number, { count: number; distance: number }>();
   let scoutsOut = 0;
   for (const attempt of attempts) {
@@ -216,7 +219,6 @@ export function regularRaids(
   }
   const regular = [...raids].filter(([, raid]) => raid.count >= REGULAR_RAIDS);
   return {
-    regular: new Set(regular.map(([id]) => id)),
     farmedReach: Math.max(0, ...regular.map(([, raid]) => raid.distance)),
     scoutsOut,
   };
@@ -232,7 +234,7 @@ interface Evaluation {
   village: MapVillage;
   distance: number;
   firstVisit: boolean;
-  /** As a scout saw it, or assumed (see assumedWall); and the defence it gives. */
+  /** As a scout saw it, and the defence it gives. */
   wall: number;
   defence: number;
   /** The share of its strength an attack keeps there: the morale against its owner. */
@@ -272,8 +274,10 @@ export function farmPlan(inputs: PlanInputs): FarmPlan {
       });
       continue;
     }
-    // Where nothing is known of what it holds, the first attack or scout on its way waits
-    // for its report before anything more goes.
+    // Raids follow the scouts: only where one has seen the buildings as they are now.
+    if (!upToDate(inputs, village)) continue;
+    // Where nothing is known of what it holds, the attack on its way waits for its report
+    // before anything more goes.
     if (!history?.anchor && model.incoming.has(village.id)) continue;
     if (history?.anchor && expectedAt(model, history, village.id, now) < settings.minimumHaul) {
       dry++;
@@ -309,23 +313,16 @@ export function farmPlan(inputs: PlanInputs): FarmPlan {
       gathering ? { ...inputs, home: subtractUnits(inputs.home, gathering.kept) } : inputs,
       ranked,
     );
-  const frontier = frontierOf(inputs, new Set(raids.map((raid) => raid.village.id)));
-  // Frontier duty first, up to its share of the scouts; the rest go with raids.
-  const spies = inputs.home[SCOUT] ?? 0;
-  const runs = scoutingRuns(
-    inputs,
-    frontier.due,
-    Math.min(spies, Math.max(0, settings.frontierScouts - inputs.scoutsOut)),
-  );
-  const onDuty = runs.reduce((total, run) => total + (run.units[SCOUT] ?? 0), 0);
-  withScouts(inputs, raids, spies - onDuty);
+  // Every scout at home goes, alone: none goes with a raid (the user's choice, 2026-12-02).
+  const scouting = scoutingOf(inputs);
+  const runs = scoutingRuns(inputs, scouting.due, inputs.home[SCOUT] ?? 0);
 
   return {
     generatedAt: inputs.now.toISOString(),
     village: inputs.village,
     home: inputs.home,
     faith: inputs.faith,
-    attacks: [...raids, ...runs],
+    attacks: [...runs, ...raids],
     ranking: {
       slow: ranked.slow.slice(0, RANKING_SIZE).map(toRanked),
       fast: ranked.fast.slice(0, RANKING_SIZE).map(toRanked),
@@ -338,13 +335,12 @@ export function farmPlan(inputs: PlanInputs): FarmPlan {
       firstVisitHaul: model.firstVisits.haul,
       firstVisits: model.firstVisits.visits,
       extraHours: settings.extraHours,
-      unscoutedWall: { barbarian: model.barbarianWall, players: Math.max(1, model.barbarianWall) },
     },
-    frontier: {
+    scouting: {
       farmed: round(inputs.farmedReach, 1),
-      reach: round(frontier.reach, 1),
-      villages: frontier.villages,
-      due: frontier.due.length,
+      reach: round(scouting.reach, 1),
+      villages: scouting.villages,
+      due: scouting.due.length,
       scoutsOut: inputs.scoutsOut,
     },
     outOfRange: [...inputs.outOfRange],
@@ -476,7 +472,17 @@ function subtractUnits(from: UnitCounts, units: UnitCounts): UnitCounts {
   return left;
 }
 
-/** A village due a look on frontier duty, and what is known of it. */
+/**
+ * Whether a scout has seen the village's buildings as they are now. A village's points come
+ * from its buildings alone, so the same points mean the same buildings; a change means one
+ * was added or knocked down, and any could be a wall (the user's choice, 2026-12-02: no
+ * guessing from how many points it was).
+ */
+function upToDate(inputs: PlanInputs, village: MapVillage): boolean {
+  return inputs.seenPoints.get(village.id) === village.points;
+}
+
+/** A target waiting for a scout, and what is known of it. */
 interface Due {
   village: MapVillage;
   distance: number;
@@ -484,47 +490,34 @@ interface Due {
 }
 
 /**
- * Frontier duty's villages: the farmable ones within reach (the villages farmed regularly,
- * and the frontier's width beyond) that aren't farmed regularly, and of those the ones due
- * a look. A village is due without news for the set hours, or ever, and with nothing of
- * the account's on its way: never-seen ones first, then those heard of longest ago, nearer
- * ones before farther. One left out after its last report (defenders, losses) is looked at
- * again too, which shows whether that still holds. One being `raided` now isn't: the raid
- * brings the news.
+ * Scouting's targets: within the reach of the villages farmed regularly (or, before any is,
+ * of the nearest target) and the scouting width beyond, those whose buildings aren't up to
+ * date, nearest first. Scouts pay no heed to where raids would go: raids follow the scouts,
+ * never the other way round (the user's choice, 2026-12-02).
  */
-function frontierOf(
-  inputs: PlanInputs,
-  raided: ReadonlySet<number>,
-): { reach: number; villages: number; due: Due[] } {
-  const { model, settings } = inputs;
-  const now = inputs.now.getTime();
-  const reach = inputs.farmedReach + settings.frontierWidth;
-  const within = inputs.villages
-    .filter((village) => village.playerId !== inputs.playerId && !inputs.regular.has(village.id))
+function scoutingOf(inputs: PlanInputs): { reach: number; villages: number; due: Due[] } {
+  const targets = inputs.villages
+    .filter((village) => village.playerId !== inputs.playerId)
     .map((village) => ({
       village,
       distance: distanceBetween(inputs.village, village),
-      history: model.histories.get(village.id),
-    }))
-    .filter(({ distance }) => distance <= reach);
-  // Reports that say nothing of what it holds (full hauls without a scout) leave a village
-  // as good as never seen: no raid goes there until a scout has looked.
-  const newsAt = (history: VillageHistory | undefined) =>
-    history?.anchor ? Date.parse(history.latest.at) : Number.NEGATIVE_INFINITY;
+      history: inputs.model.histories.get(village.id),
+    }));
+  const nearest = Math.min(...targets.map((target) => target.distance));
+  const reach =
+    Math.max(inputs.farmedReach, Number.isFinite(nearest) ? nearest : 0) +
+    inputs.settings.scoutingWidth;
+  const within = targets.filter(({ distance }) => distance <= reach);
   const due = within
-    .filter(
-      ({ village, history }) =>
-        !model.incoming.has(village.id) &&
-        !raided.has(village.id) &&
-        now - newsAt(history) >= settings.rescoutHours * HOUR,
-    )
-    .sort((a, b) => newsAt(a.history) - newsAt(b.history) || a.distance - b.distance);
+    .filter(({ village }) => !upToDate(inputs, village))
+    .sort((a, b) => a.distance - b.distance);
   return { reach, villages: within.length, due };
 }
 
 /**
- * Lone scouts to the villages due a look, in order, while the `scouts` given last: one to
- * a barbarian village, and to a player's as many as the smallest attack on a player needs.
+ * Lone scouts to the targets waiting for one, in order, while the `scouts` given last: one
+ * to a barbarian village, and to a player's as many as the smallest attack on a player
+ * needs. A target a scout is on its way to gets no second one.
  */
 function scoutingRuns(inputs: PlanInputs, due: readonly Due[], scouts: number): PlannedAttack[] {
   const scout = inputs.config.units.find((unit) => unit.id === SCOUT);
@@ -534,6 +527,7 @@ function scoutingRuns(inputs: PlanInputs, due: readonly Due[], scouts: number): 
   const runs: PlannedAttack[] = [];
   for (const { village, distance, history } of due) {
     if (left <= 0) break;
+    if (inputs.model.scoutsOnTheWay.has(village.id)) continue;
     const sent =
       village.playerId === 0 || scout.pop === 0
         ? 1
@@ -547,7 +541,7 @@ function scoutingRuns(inputs: PlanInputs, due: readonly Due[], scouts: number): 
       playerId: village.playerId,
       distance: round(distance, 1),
       firstVisit: history === undefined,
-      wall: history?.buildings ? history.wall : assumedWall(inputs.model, village),
+      wall: history?.wall ?? 0,
       buildingsKnown: history?.buildings !== undefined,
       expected: 0,
       units: { [SCOUT]: sent },
@@ -559,29 +553,6 @@ function scoutingRuns(inputs: PlanInputs, due: readonly Due[], scouts: number): 
     });
   }
   return runs;
-}
-
-/**
- * The scouts left after frontier duty go with raids, one each, to the villages whose
- * buildings a scout saw longest ago, never-seen ones first (the user's choice,
- * 2026-11-29). Taken in the order raids were planned, the busiest villages had a scout on
- * every other raid while a quieter one went two days without. Of the villages whose
- * buildings no scout has seen, those Druid has never had news of go first: one raided
- * before without losses can't have much of a wall.
- */
-function withScouts(inputs: PlanInputs, raids: PlannedAttack[], spies: number) {
-  const history = (attack: PlannedAttack) => inputs.model.histories.get(attack.village.id);
-  const seenAt = (attack: PlannedAttack) =>
-    history(attack)?.buildingsAt ?? Number.NEGATIVE_INFINITY;
-  const heardAt = (attack: PlannedAttack) => {
-    const latest = history(attack)?.latest;
-    return latest ? Date.parse(latest.at) : Number.NEGATIVE_INFINITY;
-  };
-  // Both never seen make NaN, which sorting takes as equal.
-  const stalest = [...raids].sort((a, b) => seenAt(a) - seenAt(b) || heardAt(a) - heardAt(b));
-  for (const attack of stalest.slice(0, Math.max(0, spies))) {
-    attack.units = { ...attack.units, [SCOUT]: 1 };
-  }
 }
 
 /** What a village of the map holds now, as far as the reports tell. */
@@ -637,7 +608,10 @@ export interface KnownVillage {
   haulsSinceAnchor: number;
   /** As a scout saw them; null when the usual levels are assumed. */
   buildings: FarmBuildings | null;
+  /** As a scout saw it; 0 while none has. */
   wall: number;
+  /** Whether a scout has seen the buildings as they are now (see PlanInputs.seenPoints). */
+  buildingsUpToDate: boolean;
   exclusion: Exclusion | null;
   perHour: number;
   /** The most there can be to take: the spichlerz less the schowek. */
@@ -661,6 +635,7 @@ export function knownVillages(inputs: PlanInputs): KnownVillage[] {
     const incoming = model.incoming.get(villageId) ?? [];
     const expectation = expectationOf(model, history, villageId, now);
     const { latest } = history;
+    const target = onMap.get(villageId);
     known.push({
       village: latest.target,
       distance: round(distanceBetween(inputs.village, latest.target), 1),
@@ -676,7 +651,8 @@ export function knownVillages(inputs: PlanInputs): KnownVillage[] {
         : null,
       haulsSinceAnchor: history.hauls.length,
       buildings: history.buildings ?? null,
-      wall: history.buildings ? history.wall : assumedWall(model, onMap.get(villageId)),
+      wall: history.wall,
+      buildingsUpToDate: target !== undefined && upToDate(inputs, target),
       exclusion: exclusionOf(history),
       perHour: Math.round(total(perHour)),
       limit,
@@ -721,8 +697,8 @@ const PICKING_ORDER: readonly UnitGroup[] = ['slow', 'fast'];
  * Raids from the units at home: each group in turn (see {@link PICKING_ORDER}) takes, one
  * after another, the best-scoring attack it can still make on a village not yet taken,
  * sized to what the village is expected to hold and strong enough to win without losses.
- * Scouts are added afterwards (see withScouts). An attack planned `first` (a relic's) keeps
- * its village and units from the rest.
+ * No scout goes with a raid. An attack planned `first` (a relic's) keeps its village and
+ * units from the rest.
  */
 function planAttacks(
   inputs: PlanInputs,
@@ -917,10 +893,8 @@ function evaluate(inputs: PlanInputs, village: MapVillage, speedMinutes: number)
   const history = model.histories.get(village.id);
   const arrivesAt = inputs.now.getTime() + oneWay;
   const expectation = history && expectationOf(model, history, village.id, arrivesAt);
-  // Where nothing is known of what it holds, what a first attack typically brings, as for
-  // news too old to trust. So the cavalry raids close villages it has never seen before far
-  // ones with stale news (the user's choice, 2026-11-29: a lekki went 20 squares, to
-  // 490|523, while 21 villages never seen lay within 10).
+  // Where no report has shown what it holds, what a first attack typically brings, as for
+  // news too old to trust.
   let expected = model.firstVisits.haul;
   let claimed = 0;
   let estimate: number | null = null;
@@ -931,7 +905,8 @@ function evaluate(inputs: PlanInputs, village: MapVillage, speedMinutes: number)
     expected = expectation.spare;
     claimed = expectation.expected - expectation.spare;
   }
-  const wall = history?.buildings ? history.wall : assumedWall(model, village);
+  // Raids only go where a scout has seen the buildings as they are now (see upToDate).
+  const wall = history?.wall ?? 0;
   return {
     village,
     distance,
